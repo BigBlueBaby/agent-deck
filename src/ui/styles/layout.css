@@ -33,7 +33,11 @@
 .conversation, .global-view { flex: 1 1 0; }
 .global-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
 .global-grid > .full { grid-column: 1 / -1; }
-.global-scroll { padding-top: 2px; }
+.global-scroll { padding-top: 4px; }
+.setup-grid { align-items: start; }
+.global-grid > .panel { max-width: 100%; }
+.guardrails-card .form-actions { padding-top: 3px; }
+.update-card-toggle .setting-row { border-bottom: 0; padding-block: 3px; }
 .note-form { flex: none; }
 
 @media (min-width: 1280px) {

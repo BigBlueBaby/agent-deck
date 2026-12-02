@@ -267,7 +267,7 @@ async function main() {
     }
 
     // 5d. 验证动态版本号比较与 GitHub Releases 自动/手动更新检查
-    const { compareVersions, checkForUpdates, readPackageVersion } = await import("../src/core/updater.mjs");
+    const { compareVersions, checkForUpdates, getCachedUpdateStatus, readPackageVersion } = await import("../src/core/updater.mjs");
     assert.equal(compareVersions("v2.1.0", "2.0.0"), 1);
     assert.equal(compareVersions("2.1.0", "2.1.0"), 0);
     assert.equal(compareVersions("2.1.0-beta.1", "2.1.0"), -1);
@@ -298,6 +298,108 @@ async function main() {
       assert.equal(relHits, 2, "force=true 应强制重新请求 GitHub Releases");
     } finally {
       mockReleaseServer.close();
+    }
+
+    // 1. 使用内存响应隔离公网，覆盖 Atom、环境覆盖、API 回退和凭据边界。
+    const atomUrl = "https://github.com/BigBlueBaby/agent-deck/releases.atom";
+    const apiUrl = "https://api.github.com/repos/BigBlueBaby/agent-deck/releases/latest";
+    const atom = `<?xml version="1.0"?><feed><entry><id>tag:github.com:release/v2.9.1</id><title>AgentDeck &amp; Precision</title><updated>2026-12-02T08:00:00Z</updated><link href="https://github.com/BigBlueBaby/agent-deck/releases/tag/v2.9.1" rel="alternate"/><content type="html">&lt;h2&gt;更新说明&lt;/h2&gt;&lt;p&gt;清晰 &amp;amp; 安全&lt;br/&gt;下一行&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;蓝色&lt;/strong&gt; &lt;code&gt;Codex&lt;/code&gt;&lt;/li&gt;&lt;/ul&gt;</content></entry></feed>`;
+    const originalFetch = globalThis.fetch;
+    const savedReleaseEnv = process.env.AGENT_DECK_RELEASES_URL;
+    const savedGithubToken = process.env.GITHUB_TOKEN;
+    const savedGhToken = process.env.GH_TOKEN;
+    const requests = [];
+    const restoreEnv = (key, value) => value === undefined ? delete process.env[key] : process.env[key] = value;
+    try {
+      process.env.GITHUB_TOKEN = "test-only-token";
+      delete process.env.GH_TOKEN;
+      globalThis.fetch = async (url, options) => {
+        requests.push({ url, headers: options.headers });
+        return new Response(atom, { headers: { "Content-Type": "application/atom+xml" } });
+      };
+      const atomStatus = await checkForUpdates({ currentVersion: "2.1.0", force: true, releasesUrl: atomUrl });
+      assert.equal(atomStatus.latestVersion, "2.9.1");
+      assert.equal(atomStatus.releaseName, "AgentDeck & Precision");
+      assert.equal(atomStatus.publishedAt, "2026-12-02T08:00:00Z");
+      assert.equal(atomStatus.releaseUrl, "https://github.com/BigBlueBaby/agent-deck/releases/tag/v2.9.1");
+      assert.ok(atomStatus.releaseNotes.includes("## 更新说明"));
+      assert.ok(atomStatus.releaseNotes.includes("清晰 & 安全\n下一行"));
+      assert.ok(atomStatus.releaseNotes.includes("- **蓝色** `Codex`"));
+      assert.ok(!/<\/?(?:p|li|code|strong)\b/.test(atomStatus.releaseNotes));
+      assert.equal(requests.length, 1, "Atom 成功不得请求 API");
+      assert.equal(requests[0].headers.Authorization, undefined);
+
+      process.env.AGENT_DECK_RELEASES_URL = "http://127.0.0.1/releases.atom";
+      const overridden = await checkForUpdates({ currentVersion: "2.1.0", force: true });
+      assert.equal(overridden.latestVersion, "2.9.1", "环境覆盖支持 Atom");
+      assert.equal(requests.at(-1).url, process.env.AGENT_DECK_RELEASES_URL);
+      assert.equal(requests.at(-1).headers.Authorization, undefined);
+      globalThis.fetch = async () => new Response(atom, { headers: { "Content-Type": "text/plain" } });
+      assert.equal((await checkForUpdates({ force: true, releasesUrl: "http://127.0.0.1/sniff" })).latestVersion, "2.9.1");
+      const idAtom = `<feed><entry><id>tag:github.com:release/v2.9.3</id><title><![CDATA[指挥台]]></title><link rel='alternate' href='https://github.com/BigBlueBaby/agent-deck/releases'/><content type='html'><![CDATA[<h1>日志</h1><p>${"说明".repeat(4500)}</p><script>doNotKeep()</script>]]></content></entry></feed>`;
+      globalThis.fetch = async () => new Response(idAtom);
+      const idStatus = await checkForUpdates({ force: true, releasesUrl: "http://127.0.0.1/id" });
+      assert.equal(idStatus.latestVersion, "2.9.3", "缺少 tag 链接时从 id 解析版本");
+      assert.equal(idStatus.releaseName, "指挥台");
+      assert.equal(idStatus.releaseNotes.length, 8000, "CDATA 日志限制 8000 字符");
+      assert.ok(!idStatus.releaseNotes.includes("doNotKeep"));
+      let ttlHits = 0;
+      globalThis.fetch = async () => { ttlHits += 1; return new Response(atom); };
+      const ttlUrl = "http://127.0.0.1/ttl";
+      await checkForUpdates({ force: true, releasesUrl: ttlUrl });
+      const realNow = Date.now;
+      const startTime = realNow();
+      try {
+        Date.now = () => startTime + 6 * 3_600_000 - 1000;
+        await checkForUpdates({ releasesUrl: ttlUrl });
+        assert.equal(ttlHits, 1, "6h 之前使用缓存");
+        Date.now = () => startTime + 6 * 3_600_000 + 1000;
+        await checkForUpdates({ releasesUrl: ttlUrl });
+        assert.equal(ttlHits, 2, "6h 过期后重新请求");
+      } finally { Date.now = realNow; }
+
+      // 2. Atom 限流、空 feed 均回退；并发强刷共用请求，但按调用方版本计算。
+      for (const primaryStatus of [403, 200]) {
+        requests.length = 0;
+        globalThis.fetch = async (url, options) => {
+          requests.push({ url, headers: options.headers });
+          if (url === atomUrl) return new Response(primaryStatus === 200 ? "<feed/>" : "", { status: primaryStatus });
+          return new Response(JSON.stringify({ tag_name: "v2.9.2", body: "API 回退" }), { headers: { "Content-Type": "application/json" } });
+        };
+        const [older, newer] = await Promise.all([
+          checkForUpdates({ currentVersion: "2.1.0", force: true, releasesUrl: atomUrl }),
+          checkForUpdates({ currentVersion: "3.0.0", force: true, releasesUrl: atomUrl }),
+        ]);
+        assert.equal(older.latestVersion, "2.9.2");
+        assert.equal(older.hasUpdate, true);
+        assert.equal(newer.hasUpdate, false);
+        assert.deepEqual(requests.map((request) => request.url), [atomUrl, apiUrl]);
+        assert.equal(requests[0].headers.Authorization, undefined);
+        assert.equal(requests[1].headers.Authorization, "Bearer test-only-token");
+      }
+      delete process.env.GITHUB_TOKEN;
+      process.env.GH_TOKEN = "test-only-gh-token";
+      requests.length = 0;
+      globalThis.fetch = async (url, options) => {
+        requests.push({ url, headers: options.headers });
+        return new Response("", { status: 429 });
+      };
+      const limited = await checkForUpdates({ currentVersion: "2.1.0", force: true, releasesUrl: atomUrl });
+      assert.equal(limited.error, "updateCheckRateLimited");
+      assert.equal(limited.latestVersion, "2.9.2", "失败保留最后成功结果");
+      assert.equal(requests[1].headers.Authorization, "Bearer test-only-gh-token");
+      assert.equal(getCachedUpdateStatus("3.0.0", atomUrl).hasUpdate, false);
+      requests.length = 0;
+      await checkForUpdates({ force: true, releasesUrl: "http://127.0.0.1/limited" });
+      assert.equal(requests.length, 1, "自定义源失败不得意外请求公网回退");
+      assert.equal(requests[0].headers.Authorization, undefined);
+      globalThis.fetch = async () => { throw new Error("network unavailable"); };
+      assert.equal((await checkForUpdates({ force: true, releasesUrl: "http://127.0.0.1/offline" })).error, "updateCheckFailed");
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv("AGENT_DECK_RELEASES_URL", savedReleaseEnv);
+      restoreEnv("GITHUB_TOKEN", savedGithubToken);
+      restoreEnv("GH_TOKEN", savedGhToken);
     }
 
     console.log("[PASS 5/5] MCP Stdio 握手、18 个工具、脱敏隔离、实时配额与更新检测验收通过");

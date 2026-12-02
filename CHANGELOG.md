@@ -4,6 +4,53 @@
 
 ---
 
+## [v2.2.0] - 2026-12-02
+
+### 中文更新说明
+
+#### 🔧 关键故障修复
+- **彻底根治「检查更新」`GitHub HTTP 403` 限流故障**：
+  - 将检查更新默认主通道切换为免 REST API 限流的 **`releases.atom`**（不再受共享代理 IP 每小时 60 次 `api.github.com` 限流影响），内置轻量零依赖 Atom XML 解析器与 HTML→Markdown 更新日志转换；
+  - 主通道失败时自动回退 GitHub JSON API（自动兼容环境中的 `GITHUB_TOKEN` / `GH_TOKEN` 且零落盘泄露），限流或离线时返回清晰的中文提示而非冰冷状态码。
+
+#### ✨ 界面美学、交互与文档全面焕新
+- **全新「精工指挥台（Precision Command Deck）」设计系统**：
+  - 彻底告别旧版紫色按钮，升级为亮色 **温润画布 + 深墨黑主控 + 航空钴蓝焦点**、深色 **深空黑曜石 + 冷静电光蓝** 的克制高级视觉；
+  - 统一原创 **「分层指挥甲板」品牌徽标**（README Logo 与插件侧栏/顶栏矢量图标保持一致）；
+  - 加入顺滑克制的微动效：全站复选框升级为 **带弹簧阻尼过渡的滑动胶囊开关**、运行态呼吸灯、毛玻璃模糊更新弹框、完整遵守 `prefers-reduced-motion`。
+- **全量设置项悬停解释气泡与「执行安全红线与偏好」重构**：
+  - 所有关键开关、协议（`Responses` vs `Chat Completions`）、路径、三档调度模式与安全预设均配备 **大白话副标题 + 防溢出自定义 `?` 悬停气泡提示**；
+  - 重构设置页「执行安全红线与偏好」：紧凑清爽的安全预设卡片（细则收入悬停提示）、空白默认折叠的自定义红线行、左右对齐的现代化偏好行。
+- **策略与用量页升级双环 SVG 实时剩余额度仪表**：
+  - Codex 5 小时 / 7 天配额升级为带平滑描边动画的 **双环 SVG 剩余额度仪表**，保留一键「剩余 / 已用」切换与精确重置时刻。
+- **手绘双主题 SVG 架构图与通俗极简双语 README**：
+  - 用 4 张自适应亮/暗的精致手绘矢量 SVG 架构图取代在 GitHub 上容易截断中文的 Mermaid 图；
+  - 重写中英双语 README（10 秒首屏看懂、坦诚说明适用边界、30 秒一键安全安装）并固化仓库级 `AGENTS.md` 工程与发版门禁规范。
+
+---
+
+### English Release Notes
+
+#### 🔧 Key Fix
+- **Eliminated `GitHub HTTP 403` Rate-Limit Errors in Update Checker**:
+  - Switched primary update discovery to GitHub's rate-limit-free **`releases.atom`** feed (immune to shared-proxy 60 req/hr REST API limits) with a zero-dependency XML parser and HTML-to-Markdown release notes converter;
+  - Automatic fallback to the GitHub Releases JSON API (honoring optional `GITHUB_TOKEN` / `GH_TOKEN` env vars without persistence) and clear localized error messages.
+
+#### ✨ Visual Redesign, Tooltips & Documentation Overhaul
+- **Precision Command Deck Design System**:
+  - Replaced legacy purple styling with a restrained obsidian-ink & aviation-cobalt light theme and deep-graphite & electric-blue dark theme;
+  - Unified custom **Layered Command Deck** brand emblem across `assets/logo.svg` and inline UI icons;
+  - Upgraded checkboxes to spring-animated **Toggle Switches**, added frosted-glass modal transitions, running status pulses, and full `prefers-reduced-motion` support.
+- **Plain-Language Hover Tooltips & Redesigned Guardrails & Preferences**:
+  - Added viewport-clamped `?` hover tooltips and plain-language descriptions for every toggle, API protocol, path override, routing mode, and safety preset;
+  - Streamlined **Execution Guardrails & Preferences** with compact preset cards, auto-collapsed empty custom rules, and cleanly aligned preference rows.
+- **Dual SVG Ring Quota Gauges**:
+  - Upgraded 5h & 7d Codex quotas on **Routing & Quotas** to smooth animated SVG ring gauges with 1-click **Remaining / Used** toggle and exact reset clocks.
+- **Handcrafted Dark/Light SVG Architecture Diagrams & Human-Friendly READMEs**:
+  - Replaced clipped Mermaid charts with 4 crisp dark/light vector SVG architecture diagrams (ZH/EN), rewrote both READMEs for instant clarity, and added repo-level `AGENTS.md` release governance.
+
+---
+
 ## [v2.1.0] - 2026-12-02
 
 ### 中文更新说明

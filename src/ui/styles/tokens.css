@@ -2,18 +2,22 @@
 :root {
   color-scheme: light;
   --rail-fallback: #eff1f5;
-  --canvas-fallback: #f6f7f9;
+  --canvas-fallback: #f7f8fa;
   --card-fallback: #fff;
-  --text-fallback: #1c2130;
+  --text-fallback: #18181b;
   --muted-fallback: #555e70;
   --tertiary-fallback: #686f80;
-  --border-fallback: #e5e7ee;
-  --accent: #4e50cb;
-  --on-accent: #fff;
+  --border-fallback: #e4e7ec;
+  --accent: #2563eb;
+  --on-accent: #ffffff;
+  --primary: #18181b;
+  --primary-hover: #27272a;
+  --on-primary: #ffffff;
   --green: #167650;
-  --red: #be3652;
+  --red: #c24145;
   --amber: #9a601b;
-  --shadow: 0 1px 2px #171d2b08;
+  --shadow: 0 2px 4px #18181b03, 0 8px 24px #18181b04;
+  --ease-deck: cubic-bezier(0.22, 1, 0.36, 1);
   --bg-rail: var(--color-background-tertiary, var(--rail-fallback));
   --bg-canvas: var(--color-background-secondary, var(--canvas-fallback));
   --bg-card: var(--color-background-primary, var(--card-fallback));
@@ -36,17 +40,20 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --rail-fallback: #14171d;
-  --canvas-fallback: #111317;
-  --card-fallback: #181b21;
+  --rail-fallback: #12151c;
+  --canvas-fallback: #0e1015;
+  --card-fallback: #161922;
   --text-fallback: #e9eaf2;
   --muted-fallback: #b0b5c3;
   --tertiary-fallback: #a0a6b6;
   --border-fallback: #2a2e39;
-  --accent: #a5a6ff;
-  --on-accent: #16173c;
+  --accent: #60a5fa;
+  --on-accent: #111317;
+  --primary: #f4f4f5;
+  --primary-hover: #e4e4e7;
+  --on-primary: #111317;
   --green: #70d8a7;
-  --red: #ff8da4;
+  --red: #fb8982;
   --amber: #f0bc79;
   --shadow: 0 1px 3px #0003;
 }
@@ -54,17 +61,20 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --rail-fallback: #14171d;
-    --canvas-fallback: #111317;
-    --card-fallback: #181b21;
+    --rail-fallback: #12151c;
+    --canvas-fallback: #0e1015;
+    --card-fallback: #161922;
     --text-fallback: #e9eaf2;
     --muted-fallback: #b0b5c3;
     --tertiary-fallback: #a0a6b6;
     --border-fallback: #2a2e39;
-    --accent: #a5a6ff;
-    --on-accent: #16173c;
+    --accent: #60a5fa;
+    --on-accent: #111317;
+    --primary: #f4f4f5;
+    --primary-hover: #e4e4e7;
+    --on-primary: #111317;
     --green: #70d8a7;
-    --red: #ff8da4;
+    --red: #fb8982;
     --amber: #f0bc79;
     --shadow: 0 1px 3px #0003;
   }

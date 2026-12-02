@@ -1,5 +1,5 @@
 const paths = {
-  brand: '<path d="m12 2 9 5v10l-9 5-9-5V7l9-5Z"/><path d="m7 9 5 3 5-3m-5 3v6"/>',
+  brand: '<path d="M12 3 21 7.5 12 12 3 7.5 12 3Z"/><path d="M4.5 12.5 12 16.5l7.5-4"/><path d="M6.5 17 12 20l5.5-3"/><circle cx="12" cy="7.5" r="1.2" fill="currentColor" stroke="none"/>',
   tasks: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M9 5V3h6v2m-7 6h8m-8 4h5"/>',
   routing: '<path d="M4 18h16M6 15v-3m4 3V8m4 7v-5m4 5V5"/>',
   setup: '<path d="M5 7h14M5 12h14M5 17h14"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="17" r="2"/>',
@@ -17,6 +17,10 @@ const paths = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   send: '<path d="m4 11 16-7-7 16-2-7-7-2Zm7 2 9-9"/>',
   info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5m0-8v.1"/>',
+  help: '<circle cx="12" cy="12" r="8"/><path d="M9.7 9a2.4 2.4 0 0 1 4.6 1c0 1.5-2.3 1.5-2.3 3m0 3v.1"/>',
+  shield: '<path d="m12 3 8 3v5c0 5-5 8-8 10-3-2-8-5-8-10V6l8-3Z"/><path d="m8.5 11.5 2.5 2.5 4.5-5"/>',
+  sliders: '<path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>',
+  spark: '<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z"/>',
 };
 
 /** 所有服务器文本进入模板前统一转义，避免注入标记或属性。 */
@@ -33,7 +37,12 @@ export function icon(name, size = 18) {
 
 /** 生成由主入口统一处理的按钮，图标按钮同时提供可读名称。 */
 export function button(action, label, { id, symbol, kind = "", iconOnly = false, disabled = false, pressed, accessible = label } = {}) {
-  return `<button type="button" class="button ${kind} ${iconOnly ? "icon-button" : ""}" data-action="${action}"${id == null ? "" : ` data-id="${esc(id)}"`}${disabled ? " disabled" : ""}${pressed == null ? "" : ` aria-pressed="${pressed}"`} title="${esc(accessible)}" aria-label="${esc(accessible)}">${symbol ? icon(symbol) : ""}${iconOnly ? "" : esc(label)}</button>`;
+  return `<button type="button" class="button ${kind} ${iconOnly ? "icon-button" : ""}" data-action="${action}"${id == null ? "" : ` data-id="${esc(id)}"`}${disabled ? " disabled" : ""}${pressed == null ? "" : ` aria-pressed="${pressed}"`} data-tip="${esc(accessible)}" aria-label="${esc(accessible)}">${symbol ? icon(symbol) : ""}${iconOnly ? "" : esc(label)}</button>`;
+}
+
+/** 可键盘聚焦的说明徽章，文字由主入口放入独立浮层，不增加滚动容器的布局宽度。 */
+export function tip(text) {
+  return `<span class="tip-trigger" tabindex="0" role="img" data-tip="${esc(text)}" aria-label="${esc(text)}">?</span>`;
 }
 
 /** 搜索输入通过稳定键恢复光标，供工单、文件和模型筛选共用。 */

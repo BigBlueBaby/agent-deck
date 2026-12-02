@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 396" fill="none" role="img" aria-label="AgentDeck 整体架构图（深色）">
+  <defs>
+    <filter id="cardShadow" x="-6%" y="-6%" width="112%" height="120%">
+      <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M1.5 1.5L8.5 5L1.5 8.5" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M1.5 1.5L8.5 5L1.5 8.5" fill="none" stroke="#60A5FA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <style>
+    .bg { fill: #0D1017; }
+    .card { fill: #151923; stroke: #262C3D; stroke-width: 1.25; }
+    .card-core { fill: #151A28; stroke: #3B82F6; stroke-width: 1.6; }
+    .card-ui { fill: #131B2A; stroke: #1E3A5F; stroke-width: 1.25; }
+    .badge-bg { fill: #172554; }
+    .badge-green-bg { fill: #064E3B; }
+    .badge-ink-bg { fill: #1E2433; }
+    .title { font: 600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #F1F5F9; }
+    .sub { font: 400 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #94A3B8; }
+    .mono { font: 500 11px ui-monospace, "Cascadia Code", Consolas, monospace; fill: #60A5FA; }
+    .mono-muted { font: 500 10.5px ui-monospace, "Cascadia Code", Consolas, monospace; fill: #64748B; }
+    .tag { font: 600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #93C5FD; }
+    .tag-green { font: 600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #6EE7B7; }
+    .tag-ink { font: 600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #CBD5E1; }
+    .edge-label { font: 500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #94A3B8; }
+    .edge-blue { font: 500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #60A5FA; }
+    .section-cap { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #64748B; letter-spacing: 0.4px; }
+  </style>
+
+  <!-- Canvas -->
+  <rect x="0.75" y="0.75" width="918.5" height="394.5" rx="16" class="bg" stroke="#222838" stroke-width="1.5"/>
+
+  <!-- Column headers -->
+  <text x="32" y="34" class="section-cap">1. 主控大脑</text>
+  <text x="274" y="34" class="section-cap">2. AgentDeck 本地指挥层</text>
+  <text x="536" y="34" class="section-cap">3. 执行器适配</text>
+  <text x="716" y="34" class="section-cap">4. 你的模型与额度池</text>
+
+  <!-- Col 1: Antigravity -->
+  <g filter="url(#cardShadow)">
+    <rect x="32" y="106" width="186" height="122" rx="14" class="card"/>
+  </g>
+  <rect x="48" y="122" width="54" height="20" rx="10" class="badge-ink-bg"/>
+  <text x="75" y="136" text-anchor="middle" class="tag-ink">主控端</text>
+  <text x="48" y="164" class="title">Antigravity IDE</text>
+  <text x="48" y="186" class="sub">需求拆解 · 查库构建</text>
+  <text x="48" y="205" class="sub">派单协作 · 统一验收</text>
+
+  <!-- Col 2 Top: AgentDeck Core MCP -->
+  <g filter="url(#cardShadow)">
+    <rect x="274" y="56" width="212" height="168" rx="14" class="card-core"/>
+  </g>
+  <rect x="290" y="72" width="88" height="20" rx="10" class="badge-bg"/>
+  <text x="334" y="86" text-anchor="middle" class="tag">MCP 核心引擎</text>
+  <text x="290" y="114" class="title">AgentDeck 服务</text>
+  <text x="290" y="135" class="mono">Node 22+ · SQLite WAL</text>
+  <line x1="290" y1="150" x2="470" y2="150" stroke="#262C3D" stroke-width="1"/>
+  <text x="290" y="170" class="sub">• Parallax 动态选模 + 实时额度</text>
+  <text x="290" y="190" class="sub">• 路径白名单 &amp; 单文件快照回滚</text>
+  <text x="290" y="210" class="sub">• 审计日志与异步工单状态机</text>
+
+  <!-- Col 2 Bottom: Native MCP App UI -->
+  <g filter="url(#cardShadow)">
+    <rect x="274" y="276" width="212" height="92" rx="14" class="card-ui"/>
+  </g>
+  <rect x="290" y="290" width="96" height="20" rx="10" class="badge-green-bg"/>
+  <text x="338" y="304" text-anchor="middle" class="tag-green">零 Token 刷新</text>
+  <text x="290" y="330" class="title">原生可视化工作台</text>
+  <text x="290" y="351" class="sub">工单流 · 红绿 Diff · 额度与设置</text>
+
+  <!-- Col 3: Pluggable Adapter -->
+  <g filter="url(#cardShadow)">
+    <rect x="536" y="106" width="132" height="122" rx="14" class="card"/>
+  </g>
+  <rect x="550" y="122" width="84" height="20" rx="10" class="badge-ink-bg"/>
+  <text x="592" y="136" text-anchor="middle" class="tag-ink">BaseAdapter</text>
+  <text x="550" y="164" class="title">Codex 适配器</text>
+  <text x="550" y="186" class="sub">内置双协议桥</text>
+  <text x="550" y="205" class="mono-muted">~50行扩展新引擎</text>
+
+  <!-- Col 4: Providers (3 stacked cards) -->
+  <g filter="url(#cardShadow)">
+    <rect x="716" y="56" width="174" height="84" rx="13" class="card"/>
+  </g>
+  <circle cx="734" cy="80" r="4" fill="#60A5FA"/>
+  <text x="746" y="85" class="title">Codex 官方账号</text>
+  <text x="732" y="107" class="sub">Plus / Pro / Team / API</text>
+  <text x="732" y="125" class="mono-muted">5h &amp; 7d 实时剩余额度</text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="716" y="156" width="174" height="84" rx="13" class="card"/>
+  </g>
+  <circle cx="734" cy="180" r="4" fill="#34D399"/>
+  <text x="746" y="185" class="title">Magpie 本地网关</text>
+  <text x="732" y="207" class="sub">自动扫描全部免费/付费池</text>
+  <text x="732" y="225" class="mono-muted">满额自动兜底免费模型</text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="716" y="256" width="174" height="84" rx="13" class="card"/>
+  </g>
+  <circle cx="734" cy="280" r="4" fill="#94A3B8"/>
+  <text x="746" y="285" class="title">任意 OpenAI 网关</text>
+  <text x="732" y="307" class="sub">OpenRouter / DeepSeek</text>
+  <text x="732" y="325" class="mono-muted">OneAPI / 本地 Ollama</text>
+
+  <!-- Connectors -->
+  <path d="M218 167H270" stroke="#60A5FA" stroke-width="1.8" marker-end="url(#arrowBlue)"/>
+  <text x="244" y="156" text-anchor="middle" class="edge-blue">派单/返工</text>
+
+  <path d="M380 227V272" stroke="#60A5FA" stroke-width="1.6" stroke-dasharray="4 3" marker-start="url(#arrowBlue)" marker-end="url(#arrowBlue)"/>
+  <text x="392" y="254" class="edge-blue">app-only 通道</text>
+
+  <path d="M486 167H532" stroke="#94A3B8" stroke-width="1.7" marker-end="url(#arrow)"/>
+  <text x="509" y="156" text-anchor="middle" class="edge-label">路由</text>
+
+  <path d="M668 148C692 148 692 98 712 98" stroke="#94A3B8" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M668 167C690 167 690 198 712 198" stroke="#94A3B8" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M668 186C694 186 690 298 712 298" stroke="#94A3B8" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+</svg>

@@ -1,4 +1,4 @@
-import { button, disclosure, empty, esc, icon } from "../components/common.mjs";
+import { button, disclosure, empty, esc, icon, tip } from "../components/common.mjs";
 
 const modes = ["burst", "balanced", "free_only"];
 const slots = ["plusFlagship", "plusPrimary", "plusBoost", "plusEco", "freeFast"];
@@ -42,24 +42,26 @@ function quotaCard({ t, snapshot, ui, fmt, locale }) {
   const sampledKey = codex?.source === "live" ? "liveSampledAt" : "sampledAt";
   const sampledNote = codex?.capturedAt ? `<small class="muted">${esc(t(sampledKey, fmt.date(codex.capturedAt)))}</small>` : "";
   const showUsed = ui.quotaDisplay === "used";
-  const modeToggle = `<button type="button" class="button pill quota-toggle" data-action="quota-display" title="${esc(t("switchQuotaDisplay"))}" aria-label="${esc(t("switchQuotaDisplay"))}">${esc(t(showUsed ? "usedShort" : "remainingShort"))}</button>`;
+  const modeToggle = `<button type="button" class="button pill quota-toggle" data-action="quota-display" data-tip="${esc(t("switchQuotaDisplay"))}" aria-pressed="${showUsed}" aria-label="${esc(t("switchQuotaDisplay"))}">${esc(t("remainingShort"))}<span aria-hidden="true">/</span>${esc(t("usedShort"))}${icon("refresh", 12)}</button>`;
   return `<section class="card panel quota-card" data-scroll-anchor="quota">
-    <h2>${icon("routing", 17)}${esc(t("quotaMonitor"))}</h2>
+    <h2>${icon("routing", 17)}${esc(t("quotaMonitor"))}${tip(t("quotaMonitorHelp"))}</h2>
     <div class="quota-section"><div class="quota-head"><div><h3>${esc(codexHeading)}</h3>${sampledNote}</div>${modeToggle}</div>
-      ${windows.map(([label, key]) => {
+      <div class="quota-rings">${windows.map(([label, key]) => {
         const window = [codex?.primary, codex?.secondary].find((row) => row?.windowMinutes === (key === "primary" ? 300 : 10080))
           ?? (codex?.[key] && !codex[key].windowMinutes ? codex[key] : null);
-        if (!window) return `<div class="quota-caption"><span>${esc(t(label))}</span><span>${esc(t("quotaUnavailable"))}</span></div>`;
+        if (!window) return `<div class="quota-meter quota-unavailable"><div class="quota-ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="quota-ring-track" cx="50" cy="50" r="42"/></svg><span class="quota-ring-value">—</span></div><div class="quota-caption"><span>${esc(t(label))}${tip(t(`${label}Help`))}</span><small>${esc(t("quotaUnavailable"))}</small></div></div>`;
         const expired = isWindowExpired(window);
         const usedVal = expired ? 0 : Math.min(100, Math.max(0, Number(window.usedPercent) || 0));
         const remVal = Math.max(0, 100 - usedVal);
         const displayVal = showUsed ? usedVal : remVal;
         const valueLabel = showUsed ? t("quotaUsed", fmt.percent(usedVal)) : t("quotaRemaining", fmt.percent(remVal));
         const warn = !expired && remVal <= 15;
-        return `<div class="quota-meter"><div class="quota-caption"><span>${esc(t(label))}</span><strong class="${warn ? "negative" : ""}">${esc(valueLabel)}</strong></div>
-          <progress class="${warn ? "is-low" : ""}" value="${displayVal}" max="100" aria-label="${esc(codexHeading)} · ${esc(t(label))}"></progress>
+        return `<div class="quota-meter ${warn ? "is-low" : ""} ${expired ? "is-expired" : ""}"><div class="quota-ring" role="meter" aria-label="${esc(codexHeading)} · ${esc(t(label))} · ${esc(t(showUsed ? "usedShort" : "remainingShort"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${displayVal}" aria-valuetext="${esc(expired ? t("awaitingReset") : valueLabel)}">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="quota-ring-track" cx="50" cy="50" r="42"/><circle class="quota-ring-fill" data-quota-window="${key}" cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="${100 - displayVal}"/></svg>
+          <span class="quota-ring-value">${esc(fmt.percent(displayVal))}<small>${esc(t(showUsed ? "usedShort" : "remainingShort"))}</small></span></div>
+          <div class="quota-caption"><span>${esc(t(label))}${tip(t(`${label}Help`))}</span><strong>${esc(valueLabel)}</strong></div>
           <small data-reset-at="${esc(window.resetsAt)}">${esc(expired ? t("awaitingReset") : countdown(window.resetsAt, t, locale))}</small></div>`;
-      }).join("")}
+      }).join("")}</div>
     </div>
     <div class="quota-section"><h3>Antigravity</h3>
       ${windows.map(([label, key]) => {
@@ -99,7 +101,7 @@ function modeCard({ t, snapshot, busy }) {
   const current = snapshot.config?.routing?.quotaMode;
   return `<section class="card panel mode-card" data-scroll-anchor="modes"><h2>${icon("bolt", 17)}${esc(t("quotaMode"))}</h2>
     <div class="mode-options">${modes.map((mode) => `<button type="button" data-action="quota-mode" data-id="${mode}"
-      aria-pressed="${mode === current}" ${!current || busy("config") ? "disabled" : ""}>
+      aria-pressed="${mode === current}" data-tip="${esc(t(`${mode}Help`))}" ${!current || busy("config") ? "disabled" : ""}>
       <span class="mode-indicator"></span><span><strong>${esc(t(mode))}</strong><small>${esc(t(`${mode}Help`))}</small></span>
     </button>`).join("")}</div>
   </section>`;
@@ -121,7 +123,7 @@ function matrixCard({ t, fmt, snapshot }) {
   });
   const rejected = policy?.rejectedHighlights ?? [];
   const invalid = policy?.invalidOverrides ?? [];
-  return `<section class="card panel full" data-scroll-anchor="matrix"><h2>${icon("log", 17)}${esc(t("matrix"))}</h2>
+  return `<section class="card panel full" data-scroll-anchor="matrix"><h2>${icon("log", 17)}${esc(t("matrix"))}${tip(t("matrixHelp"))}</h2>
     ${table(columns, rows, "matrix-table")}
     ${hasMetrics ? "" : `<p class="muted">${esc(t("policyStatsMissing"))}</p>`}
     <div class="matrix-footer">

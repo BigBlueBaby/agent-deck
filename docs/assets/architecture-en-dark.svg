@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 396" fill="none" role="img" aria-label="AgentDeck Architecture (Dark)">
+  <defs>
+    <filter id="cardShadow" x="-6%" y="-6%" width="112%" height="120%">
+      <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M1.5 1.5L8.5 5L1.5 8.5" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M1.5 1.5L8.5 5L1.5 8.5" fill="none" stroke="#60A5FA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <style>
+    .bg { fill: #0D1017; }
+    .card { fill: #151923; stroke: #262C3D; stroke-width: 1.25; }
+    .card-core { fill: #151A28; stroke: #3B82F6; stroke-width: 1.6; }
+    .card-ui { fill: #131B2A; stroke: #1E3A5F; stroke-width: 1.25; }
+    .badge-bg { fill: #172554; }
+    .badge-green-bg { fill: #064E3B; }
+    .badge-ink-bg { fill: #1E2433; }
+    .title { font: 600 13.5px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; fill: #F1F5F9; }
+    .sub { font: 400 11.2px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; fill: #94A3B8; }
+    .mono { font: 500 10.8px ui-monospace, "Cascadia Code", Consolas, monospace; fill: #60A5FA; }
+    .mono-muted { font: 500 10.3px ui-monospace, "Cascadia Code", Consolas, monospace; fill: #64748B; }
+    .tag { font: 600 10.2px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; fill: #93C5FD; }
+    .tag-green { font: 600 10.2px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; fill: #6EE7B7; }
+    .tag-ink { font: 600 10.2px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; fill: #CBD5E1; }
+    .edge-label { font: 500 10.8px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; fill: #94A3B8; }
+    .edge-blue { font: 500 10.8px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; fill: #60A5FA; }
+    .section-cap { font: 600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; fill: #64748B; letter-spacing: 0.4px; }
+  </style>
+
+  <rect x="0.75" y="0.75" width="918.5" height="394.5" rx="16" class="bg" stroke="#222838" stroke-width="1.5"/>
+
+  <text x="32" y="34" class="section-cap">1. ORCHESTRATOR</text>
+  <text x="274" y="34" class="section-cap">2. AGENTDECK LOCAL ENGINE</text>
+  <text x="536" y="34" class="section-cap">3. ADAPTERS</text>
+  <text x="716" y="34" class="section-cap">4. YOUR MODEL POOLS</text>
+
+  <!-- Col 1 -->
+  <g filter="url(#cardShadow)">
+    <rect x="32" y="106" width="186" height="122" rx="14" class="card"/>
+  </g>
+  <rect x="48" y="122" width="66" height="20" rx="10" class="badge-ink-bg"/>
+  <text x="81" y="136" text-anchor="middle" class="tag-ink">Lead Brain</text>
+  <text x="48" y="164" class="title">Antigravity IDE</text>
+  <text x="48" y="186" class="sub">Plan · Query DB · Build</text>
+  <text x="48" y="205" class="sub">Dispatch &amp; Final Review</text>
+
+  <!-- Col 2 Top -->
+  <g filter="url(#cardShadow)">
+    <rect x="274" y="56" width="212" height="168" rx="14" class="card-core"/>
+  </g>
+  <rect x="290" y="72" width="94" height="20" rx="10" class="badge-bg"/>
+  <text x="337" y="86" text-anchor="middle" class="tag">MCP Core Server</text>
+  <text x="290" y="114" class="title">AgentDeck Runtime</text>
+  <text x="290" y="135" class="mono">Node 22+ · SQLite WAL</text>
+  <line x1="290" y1="150" x2="470" y2="150" stroke="#262C3D" stroke-width="1"/>
+  <text x="290" y="170" class="sub">• Parallax &amp; Live Quota Router</text>
+  <text x="290" y="190" class="sub">• Allowlist &amp; 1-File Rollback</text>
+  <text x="290" y="210" class="sub">• Async Work Order State</text>
+
+  <!-- Col 2 Bottom -->
+  <g filter="url(#cardShadow)">
+    <rect x="274" y="276" width="212" height="92" rx="14" class="card-ui"/>
+  </g>
+  <rect x="290" y="290" width="98" height="20" rx="10" class="badge-green-bg"/>
+  <text x="339" y="304" text-anchor="middle" class="tag-green">0-Token Refresh</text>
+  <text x="290" y="330" class="title">Native MCP App Deck</text>
+  <text x="290" y="351" class="sub">Tasks · PR Diff · Quotas &amp; Setup</text>
+
+  <!-- Col 3 -->
+  <g filter="url(#cardShadow)">
+    <rect x="536" y="106" width="132" height="122" rx="14" class="card"/>
+  </g>
+  <rect x="550" y="122" width="84" height="20" rx="10" class="badge-ink-bg"/>
+  <text x="592" y="136" text-anchor="middle" class="tag-ink">BaseAdapter</text>
+  <text x="550" y="164" class="title">CodexAdapter</text>
+  <text x="550" y="186" class="sub">Built-in API Bridge</text>
+  <text x="550" y="205" class="mono-muted">~50 LOC per CLI</text>
+
+  <!-- Col 4 -->
+  <g filter="url(#cardShadow)">
+    <rect x="716" y="56" width="174" height="84" rx="13" class="card"/>
+  </g>
+  <circle cx="734" cy="80" r="4" fill="#60A5FA"/>
+  <text x="746" y="85" class="title">Codex Account</text>
+  <text x="732" y="107" class="sub">Plus / Pro / Team / API</text>
+  <text x="732" y="125" class="mono-muted">Live 5h &amp; 7d Quotas</text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="716" y="156" width="174" height="84" rx="13" class="card"/>
+  </g>
+  <circle cx="734" cy="180" r="4" fill="#34D399"/>
+  <text x="746" y="185" class="title">Magpie Gateway</text>
+  <text x="732" y="207" class="sub">Auto-scan Free &amp; Paid Pools</text>
+  <text x="732" y="225" class="mono-muted">Free Failover at 100%</text>
+
+  <g filter="url(#cardShadow)">
+    <rect x="716" y="256" width="174" height="84" rx="13" class="card"/>
+  </g>
+  <circle cx="734" cy="280" r="4" fill="#94A3B8"/>
+  <text x="746" y="285" class="title">OpenAI Gateways</text>
+  <text x="732" y="307" class="sub">OpenRouter / DeepSeek</text>
+  <text x="732" y="325" class="mono-muted">OneAPI / Local Ollama</text>
+
+  <!-- Connectors -->
+  <path d="M218 167H270" stroke="#60A5FA" stroke-width="1.8" marker-end="url(#arrowBlue)"/>
+  <text x="244" y="156" text-anchor="middle" class="edge-blue">dispatch</text>
+
+  <path d="M380 227V272" stroke="#60A5FA" stroke-width="1.6" stroke-dasharray="4 3" marker-start="url(#arrowBlue)" marker-end="url(#arrowBlue)"/>
+  <text x="392" y="254" class="edge-blue">app-only</text>
+
+  <path d="M486 167H532" stroke="#94A3B8" stroke-width="1.7" marker-end="url(#arrow)"/>
+  <text x="509" y="156" text-anchor="middle" class="edge-label">route</text>
+
+  <path d="M668 148C692 148 692 98 712 98" stroke="#94A3B8" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M668 167C690 167 690 198 712 198" stroke="#94A3B8" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M668 186C694 186 690 298 712 298" stroke="#94A3B8" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+</svg>

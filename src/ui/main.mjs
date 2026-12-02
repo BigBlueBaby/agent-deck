@@ -63,6 +63,91 @@ updateDialog.className = "update-dialog";
 updateDialog.setAttribute("aria-label", "AgentDeck Updates");
 dialog.after(updateDialog);
 
+const tooltip = document.createElement("div");
+tooltip.id = "deck-tooltip";
+tooltip.className = "deck-tooltip";
+tooltip.setAttribute("role", "tooltip");
+tooltip.setAttribute("aria-hidden", "true");
+tooltip.setAttribute("popover", "manual");
+document.body.append(tooltip);
+let tipOwner;
+
+/** 清除悬停描述关联；浮层始终独立于滚动内容，不撑宽表格或侧栏。 */
+function hideTip() {
+  if (tipOwner) {
+    const descriptions = (tipOwner.getAttribute("aria-describedby") || "").split(/\s+/).filter((id) => id && id !== tooltip.id);
+    if (descriptions.length) tipOwner.setAttribute("aria-describedby", descriptions.join(" "));
+    else tipOwner.removeAttribute("aria-describedby");
+  }
+  tipOwner = null;
+  tooltip.classList.remove("is-visible");
+  tooltip.setAttribute("aria-hidden", "true");
+  if (typeof tooltip.hidePopover === "function" && tooltip.matches(":popover-open")) tooltip.hidePopover();
+  tooltip.style.left = "8px";
+  tooltip.style.top = "8px";
+}
+
+/** 轻量测量视口边界，优先上方、不够则下方；弹框内使用同一顶层浮层。 */
+function showTip(target) {
+  if (!target?.dataset.tip || target === tipOwner) return;
+  hideTip();
+  tipOwner = target;
+  (typeof tooltip.showPopover === "function" ? document.body : target.closest("dialog[open]") || document.body).append(tooltip);
+  tooltip.textContent = target.dataset.tip;
+  tooltip.showPopover?.();
+  const descriptions = new Set((target.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
+  descriptions.add(tooltip.id);
+  target.setAttribute("aria-describedby", [...descriptions].join(" "));
+  const rect = target.getBoundingClientRect();
+  const width = document.documentElement.clientWidth;
+  const height = document.documentElement.clientHeight;
+  tooltip.style.left = `${Math.max(8, Math.min(width - tooltip.offsetWidth - 8, rect.left + rect.width / 2 - tooltip.offsetWidth / 2))}px`;
+  const top = rect.top >= tooltip.offsetHeight + 16 ? rect.top - tooltip.offsetHeight - 8 : rect.bottom + 8;
+  tooltip.style.top = `${Math.max(8, Math.min(height - tooltip.offsetHeight - 8, top))}px`;
+  tooltip.classList.add("is-visible");
+  tooltip.setAttribute("aria-hidden", "false");
+}
+
+/** 统一接管旧 title 与图标按钮说明，保留所有 data-action 契约且不重复弹原生气泡。 */
+function decorateTips(container) {
+  for (const node of container.querySelectorAll("[title], button, select")) {
+    const text = node.getAttribute("title") || node.getAttribute("aria-label") || node.textContent.trim();
+    if (!node.dataset.tip && text) node.dataset.tip = text;
+    node.removeAttribute("title");
+  }
+}
+
+document.addEventListener("pointerover", (event) => showTip(event.target.closest?.("[data-tip]")));
+document.addEventListener("focusin", (event) => showTip(event.target.closest?.("[data-tip]")));
+document.addEventListener("pointerout", (event) => { if (tipOwner && !tipOwner.contains(event.relatedTarget)) hideTip(); });
+document.addEventListener("focusout", (event) => { if (tipOwner?.contains(event.target)) hideTip(); });
+document.addEventListener("scroll", hideTip, true);
+window.addEventListener("resize", hideTip);
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") hideTip(); });
+document.addEventListener("click", (event) => {
+  if (!event.target.closest?.(".tip-trigger")) return;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
+
+/** 淡出后才关闭原生模态框，保留确认返回值；减少动画偏好时立即关闭。 */
+function closeDialog(target, returnValue = target.returnValue) {
+  if (!target.open || target.classList.contains("is-closing")) return;
+  hideTip();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { target.close(returnValue); return; }
+  target.classList.add("is-closing");
+  setTimeout(() => { target.classList.remove("is-closing"); target.close(returnValue); }, 140);
+}
+
+for (const modal of [dialog, updateDialog]) {
+  modal.addEventListener("cancel", (event) => { event.preventDefault(); closeDialog(modal, "cancel"); });
+  modal.addEventListener("close", hideTip);
+}
+dialog.addEventListener("submit", (event) => {
+  event.preventDefault();
+  closeDialog(dialog, event.submitter?.value || "cancel");
+});
+
 /** 用户操作提示独立于主节点，不参与快照重绘。 */
 function toast(message, error = false) {
   const node = document.createElement("div");
@@ -70,7 +155,10 @@ function toast(message, error = false) {
   node.textContent = message;
   toasts.append(node);
   if (toasts.childElementCount > 4) toasts.firstElementChild.remove();
-  setTimeout(() => node.remove(), error ? 6500 : 3800);
+  setTimeout(() => {
+    node.classList.add("is-closing");
+    setTimeout(() => node.remove(), 140);
+  }, error ? 6500 : 3800);
 }
 
 /** MCP 请求错误显示本地化摘要或服务端已脱敏的错误。 */
@@ -81,6 +169,7 @@ function errorText(error) {
 
 /** 更新弹框独立于主 DOM 渲染，支持查看版本差异、Markdown 更新日志与一键复制升级指令。 */
 function renderUpdateDialog() {
+  hideTip();
   const status = snapshot.updateStatus || {};
   const fmt = formats(locale());
   const cur = currentVersion();
@@ -89,7 +178,7 @@ function renderUpdateDialog() {
   const title = hasUpdate ? t("updateAvailable") : t("versionAndNotes");
   const versionBar = hasUpdate
     ? `<span class="version-chip">v${esc(cur)}</span><span class="version-arrow">→</span><span class="version-chip is-new">v${esc(latest)}</span>`
-    : `<span class="version-chip">v${esc(cur)}</span><span class="badge success-badge">${esc(t("upToDate"))}</span>`;
+    : `<span class="version-chip">v${esc(cur)}</span><span class="badge ${status.error ? "state-failed" : status.latestVersion ? "success-badge" : ""}">${esc(t(status.error ? "updateCheckError" : status.latestVersion ? "upToDate" : "updateUnknown"))}</span>`;
   const published = status.publishedAt ? `<small class="muted">${esc(t("releasedAt", fmt.date(status.publishedAt)))}</small>` : "";
   const notes = status.releaseNotes
     ? `<div class="update-notes markdown">${markdown(status.releaseNotes)}</div>`
@@ -98,7 +187,7 @@ function renderUpdateDialog() {
       <div><h2>${esc(title)}</h2><div class="update-version-bar">${versionBar}${published}</div></div>
       <button type="button" class="button ghost icon-only" data-update-action="close" aria-label="${esc(t("close"))}">✕</button>
     </div>
-    ${notes}
+    ${notes}${status.error && status.releaseNotes ? `<p class="negative" role="status">${esc(t(status.error))}</p>` : ""}
     <div class="update-dialog-foot">
       <div class="update-dialog-left">
         <button type="button" class="button" data-update-action="check" ${busy("update") ? "disabled" : ""}>${esc(t(busy("update") ? "checkingUpdate" : "checkUpdates"))}</button>
@@ -109,6 +198,7 @@ function renderUpdateDialog() {
         <button type="button" class="button primary" data-update-action="copy-upgrade">${esc(t("copyUpgradePrompt"))}</button>
       </div>
     </div>`;
+  decorateTips(updateDialog);
 }
 
 function openUpdateDialog() {
@@ -118,11 +208,11 @@ function openUpdateDialog() {
 }
 
 updateDialog.addEventListener("click", async (event) => {
-  if (event.target === updateDialog) { updateDialog.close(); return; }
+  if (event.target === updateDialog) { closeDialog(updateDialog); return; }
   const btn = event.target.closest("[data-update-action]");
   if (!btn || btn.disabled) return;
   const action = btn.dataset.updateAction;
-  if (action === "close") { updateDialog.close(); return; }
+  if (action === "close") { closeDialog(updateDialog); return; }
   if (action === "check") {
     await actions["check-update"]?.(null, null, { fromDialog: true });
     if (updateDialog.open) renderUpdateDialog();
@@ -130,7 +220,7 @@ updateDialog.addEventListener("click", async (event) => {
   }
   if (action === "skip") {
     const latest = snapshot.updateStatus?.latestVersion;
-    updateDialog.close();
+    closeDialog(updateDialog);
     if (latest) await perform("config", () => saveConfig({ ui: { dismissedUpdateVersion: latest } }), { redraw: false });
     toast(t("versionSkipped", latest || ""));
     return;
@@ -161,6 +251,7 @@ function confirmAction(message, action) {
     <button class="button" value="cancel" autofocus>${esc(t("cancel"))}</button>
     <button class="button danger" value="approve">${esc(action)}</button></div></form>`;
   dialog.returnValue = "cancel";
+  decorateTips(dialog);
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "approve"), { once: true });
     dialog.showModal();
@@ -230,6 +321,8 @@ function render() {
     return;
   }
   renderPending = false;
+  hideTip();
+  const ringOffsets = new Map([...root.querySelectorAll("[data-quota-window]")].map((ring) => [ring.dataset.quotaWindow, ring.getAttribute("stroke-dashoffset")]));
   captureScroll();
   const focus = activeFocus();
   for (const item of root.querySelectorAll("[data-disclosure]")) disclosures.set(item.dataset.disclosure, item.open);
@@ -267,7 +360,22 @@ function render() {
     if (typeof focus.start === "number" && next.selectionStart != null) next.setSelectionRange(focus.start, focus.end, focus.direction);
   }
   restoreScroll();
+  decorateTips(root);
+  animateQuotaRings(ringOffsets);
   if (updateDialog.open) renderUpdateDialog();
+}
+
+/** 全量快照重绘时保留上一帧环形读数，只在读数变化时平滑过渡。 */
+function animateQuotaRings(previous) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (const ring of root.querySelectorAll("[data-quota-window]")) {
+    const next = ring.getAttribute("stroke-dashoffset");
+    const before = previous.get(ring.dataset.quotaWindow) ?? "100";
+    if (next === before) continue;
+    ring.setAttribute("stroke-dashoffset", before);
+    ring.getBoundingClientRect();
+    requestAnimationFrame(() => { if (ring.isConnected) ring.setAttribute("stroke-dashoffset", next); });
+  }
 }
 
 /** 剔除采样时钟，保留业务数据、真实用量变化以及返回裁剪状态。 */

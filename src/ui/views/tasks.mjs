@@ -183,7 +183,7 @@ function activityView(ctx) {
           <p>${inlineMarkdown(summaryLine || t("noSummary"))}</p>${progress(t, task.status)}
         </section>
         <section class="card events"><div class="section-heading"><h2>${esc(t("activity"))}</h2>
-          <label class="switch-label"><input type="checkbox" data-toggle="reasoning" ${ui.reasoning ? "checked" : ""}>${esc(t("showReasoning"))}</label></div>
+          <label class="switch-label" data-tip="${esc(t("showReasoning"))}"><input class="toggle-switch" type="checkbox" role="switch" aria-label="${esc(t("showReasoning"))}" data-toggle="reasoning" ${ui.reasoning ? "checked" : ""}>${esc(t("showReasoning"))}</label></div>
           ${feed || empty(t("empty"))}
         </section>
       </div>

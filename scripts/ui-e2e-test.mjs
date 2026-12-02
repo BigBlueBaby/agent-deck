@@ -93,7 +93,7 @@ function buildMockData() {
   );
 
   const snapshot = {
-    appVersion: "2.1.0",
+    appVersion: "2.2.0",
     generatedAt: now,
     selectedTaskId: task1.id,
     tasks: [task1, task2],
@@ -145,7 +145,7 @@ function buildMockData() {
         magpie: { enabled: true, baseUrl: "http://127.0.0.1:3425/v1", apiKey: "magpie", selectedModels: ["auto/deepseek-v4.1-flash"], freeOwners: ["workbuddy", "opencode-zen-free", "trae-cn"], catalogPath: "" },
         custom: [{ id: "openrouter_1", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", apiKey: "sk-••••90", hasApiKey: true, wireApi: "chat_completions", models: ["deepseek/deepseek-v4"], defaultEffort: "high", isFree: false, enabled: true }],
       },
-      guardrails: { activePreset: "generic", customRules: ["Never touch production configs"], disableNestedSubagents: true },
+      guardrails: { activePreset: "generic", customRules: [], disableNestedSubagents: true },
     },
     guardrailPresets: [
       { id: "generic", nameZh: "通用标准安全（默认）", nameEn: "Standard Safety (Default)", descriptionZh: "路径白名单与最小 Diff，编码规范遵循仓库自身的 AGENTS.md", descriptionEn: "Path allowlist & minimal diff; coding style stays in repo AGENTS.md", ruleCount: 4 },
@@ -293,13 +293,13 @@ window.addEventListener("message", (evt) => {
       sc = structuredClone(hostState.snapshot);
     } else if (name === "ui_check_update") {
       hostState.snapshot.updateStatus = {
-        currentVersion: hostState.snapshot.appVersion || "2.1.0",
-        latestVersion: "2.2.0",
+        currentVersion: hostState.snapshot.appVersion || "2.2.0",
+        latestVersion: "2.3.0",
         hasUpdate: true,
-        releaseName: "AgentDeck v2.2.0",
-        releaseNotes: "### 中文更新说明\\n- 新增 Claude Code CLI 适配器预览\\n- 优化更新弹框与实时剩余额度展示\\n\\n### English Notes\\n- Added Claude Code CLI adapter preview",
+        releaseName: "AgentDeck v2.3.0",
+        releaseNotes: "### 中文更新说明\\n- 新增 Claude Code CLI 适配器预览\\n- 优化更新弹框与双环实时剩余额度展示\\n\\n### English Notes\\n- Added Claude Code CLI adapter preview",
         publishedAt: new Date().toISOString(),
-        releaseUrl: "https://github.com/BigBlueBaby/agent-deck/releases/tag/v2.2.0",
+        releaseUrl: "https://github.com/BigBlueBaby/agent-deck/releases/tag/v2.3.0",
         checkedAt: new Date().toISOString(),
         error: "",
       };
@@ -407,11 +407,11 @@ async function main() {
     const assertNoHorizontalOverflow = async (label) => {
       const overflows = await evalFrame(`
         const bad = [];
-        const candidates = doc.querySelectorAll("aside, .task-sidebar, .task-list, nav, .rail, header, .view-header, .shell, .workspace, .task-detail, .global-view");
+        const candidates = [doc.documentElement, doc.body, ...doc.querySelectorAll("aside, .task-sidebar, .task-list, nav, .rail, header, .view-header, .shell, .workspace, .task-detail, .global-view, .view-scroll, .global-grid, .panel, .setting-row, .presets, .quota-rings")];
         for (const el of candidates) {
           const st = getComputedStyle(el);
           if (st.display === "none" || el.clientWidth === 0) continue;
-          if (el.scrollWidth > el.clientWidth + 2) {
+          if (el.scrollWidth > el.clientWidth) {
             bad.push({ tag: el.tagName, cls: el.className, scrollW: el.scrollWidth, clientW: el.clientWidth });
           }
         }
@@ -494,11 +494,20 @@ async function main() {
     assert.equal(routingCheck.sidebarVisible, false, "「策略与用量」全局页绝不应显示无关的左侧工单栏！");
     assert.ok(routingCheck.forcedQuotaCalls >= 1, "切换到策略与用量页签应自动触发 refreshQuota=true 实时刷新");
     assert.ok(routingCheck.text.includes("剩余 68%"), "默认应展示剩余额度（剩余 68%）");
+    const ringCheck = await evalFrame(`
+      return { count: doc.querySelectorAll('.quota-ring[role="meter"]').length,
+        primary: doc.querySelector('.quota-ring[role="meter"]')?.getAttribute('aria-valuenow'),
+        resets: [...doc.querySelectorAll('[data-reset-at]')].every(node => Boolean(node.dataset.resetAt) && node.textContent.includes(':')) };
+    `);
+    assert.equal(ringCheck.count, 2, "Codex 5h/7d 应各显示一个 SVG 额度仪表");
+    assert.equal(ringCheck.primary, "68", "默认仪表显示剩余 68%");
+    assert.ok(ringCheck.resets, "保留两窗口精确重置时刻");
     assert.ok(routingCheck.text.includes("54.9") && routingCheck.text.includes("$0.56"), "Parallax 矩阵应展示真实能力分与成本");
     await evalFrame(`doc.querySelector('[data-action="quota-display"]').click();`);
     await sleep(250);
     const usedText = await evalFrame(`return doc.body.innerText;`);
     assert.ok(usedText.includes("已用 32%"), "点击切换后应展示已用额度（已用 32%）");
+    assert.equal(await evalFrame(`return doc.querySelector('.quota-ring[role="meter"]')?.getAttribute('aria-valuenow');`), "32");
     await evalFrame(`doc.querySelector('[data-action="quota-display"]').click();`);
     await sleep(250);
     await evalFrame(`doc.querySelector('[data-action="quota-mode"][data-id="balanced"]').click();`);
@@ -525,8 +534,44 @@ async function main() {
     await sleep(400);
     const setupText = await evalFrame(`return doc.body.innerText;`);
     assert.ok(setupText.includes("workbuddy") || setupText.includes("DeepSeek"), "扫描后应展示 Magpie 分组模型");
+    const controlsCheck = await evalFrame(`
+      return { rawCheckboxes: doc.querySelectorAll('input[type="checkbox"]:not(.toggle-switch)').length,
+        switches: doc.querySelectorAll('input.toggle-switch[role="switch"]').length,
+        folded: !doc.querySelector('.custom-rules-fold')?.open,
+        tips: doc.querySelectorAll('.tip-trigger[data-tip]').length };
+    `);
+    assert.equal(controlsCheck.rawCheckboxes, 0, "设置页复选框统一滑动胶囊开关");
+    assert.ok(controlsCheck.switches >= 3 && controlsCheck.tips >= 8, "关键设置和开关均有说明");
+    assert.ok(controlsCheck.folded, "空白自定义红线默认折叠");
+    const tipCheck = await evalFrame(`
+      const badge = doc.querySelector('.preset .tip-trigger');
+      const selected = doc.querySelector('input[name="activePreset"]:checked').value;
+      badge.focus(); badge.click();
+      const tooltip = doc.querySelector('#deck-tooltip');
+      const rect = tooltip.getBoundingClientRect();
+      return { visible: tooltip.getAttribute('aria-hidden') === 'false', text: tooltip.textContent,
+        within: rect.left >= 0 && rect.right <= doc.documentElement.clientWidth,
+        preserved: selected === doc.querySelector('input[name="activePreset"]:checked').value };
+    `);
+    assert.ok(tipCheck.visible && tipCheck.text && tipCheck.within, "气泡可键盘聚焦并限制在视口内");
+    assert.ok(tipCheck.preserved, "点击问号不得误切安全预设");
+    await evalFrame(`
+      doc.querySelector('.custom-rules-fold summary').click();
+      const textarea = doc.querySelector('textarea[name="customRules"]');
+      textarea.value = 'Never touch production configs';
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      textarea.form.requestSubmit();
+    `);
+    await sleep(350);
+    assert.ok(await evalFrame(`return doc.querySelector('.custom-rules-fold').open && doc.querySelector('textarea[name="customRules"]').value.includes('Never touch production');`), "保存保留自定义红线与展开状态");
+    await evalFrame(`doc.activeElement?.blur?.(); doc.querySelector('.custom-rules-fold').open = false;`);
+    await sleep(200);
     await assertNoHorizontalOverflow("1440px-setup");
     await shot("1440-setup-light.png");
+    await evalFrame(`const s = doc.querySelector('[data-scroll-key="setup"]'); if (s) s.scrollTop = s.scrollHeight;`);
+    await sleep(200);
+    await shot("1440-setup-bottom.png");
+    await evalFrame(`const s = doc.querySelector('[data-scroll-key="setup"]'); if (s) s.scrollTop = 0;`);
 
     // 5a. 验证点击「检查更新」弹出更新日志弹框并展示版本号变化与 Markdown 日志
     await evalFrame(`doc.querySelector('[data-action="check-update"]').click();`);
@@ -536,7 +581,7 @@ async function main() {
       return { open: Boolean(dlg?.open), text: dlg?.innerText || "" };
     `);
     assert.equal(updateModalCheck.open, true, "发现新版本时应自动弹出 update-dialog 更新弹框");
-    assert.ok(updateModalCheck.text.includes("v2.2.0") && updateModalCheck.text.includes("中文更新说明"), "更新弹框应展示新版本号与更新日志");
+    assert.ok(updateModalCheck.text.includes("v2.3.0") && updateModalCheck.text.includes("中文更新说明"), "更新弹框应展示新版本号与更新日志");
     await shot("1440-update-modal.png");
     await evalFrame(`doc.querySelector('dialog.update-dialog [data-update-action="close"]').click();`);
     await sleep(200);
@@ -565,6 +610,38 @@ async function main() {
     // 8. 1024px 中屏零横滚校验
     await setViewport(1024, 760);
     await assertNoHorizontalOverflow("1024px-tasks");
+
+    // 8a. 三视口逐页验证，包含亮/暗主题、气泡开启和减少动画偏好。
+    for (const viewport of [440, 1024, 1440]) {
+      await setViewport(viewport, 800);
+      for (const theme of ["light", "dark"]) {
+        await cdp.send("Runtime.evaluate", { expression: `window.__SET_THEME__("${theme}");` });
+        for (const view of ["setup", "routing", "tasks"]) {
+          await evalFrame(`doc.querySelector('[data-action="view"][data-id="${view}"]').click();`);
+          await sleep(250);
+          await assertNoHorizontalOverflow(`${viewport}px-${theme}-${view}`);
+          const within = await evalFrame(`
+            const trigger = doc.querySelector('.tip-trigger') || doc.querySelector('button[data-tip]');
+            trigger?.focus();
+            const tooltip = doc.querySelector('#deck-tooltip');
+            if (tooltip.getAttribute('aria-hidden') === 'true') return false;
+            const bounds = tooltip.getBoundingClientRect();
+            return bounds.left >= 0 && bounds.right <= doc.documentElement.clientWidth && bounds.top >= 0 && bounds.bottom <= doc.documentElement.clientHeight;
+          `);
+          assert.ok(within, `${viewport}px-${theme}-${view} 气泡不得超出视口`);
+          await assertNoHorizontalOverflow(`${viewport}px-${theme}-${view}-tooltip`);
+        }
+      }
+    }
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await evalFrame(`doc.querySelector('[data-action="view"][data-id="setup"]').click();`);
+    await sleep(250);
+    assert.equal(await evalFrame(`return getComputedStyle(doc.querySelector('.toggle-switch')).transitionDuration;`), "0s", "减少动画时关闭开关过渡");
+    await evalFrame(`doc.querySelector('[data-action="open-update"]').click();`);
+    await sleep(150);
+    assert.equal(await evalFrame(`return getComputedStyle(doc.querySelector('dialog.update-dialog')).animationName;`), "none");
+    await evalFrame(`doc.querySelector('dialog.update-dialog [data-update-action="close"]').click();`);
+    await cdp.send("Emulation.setEmulatedMedia", { features: [] });
 
     // 9. 严查 0 未捕获 JS 异常
     const exceptions = cdp.events.filter((e) => e.method === "Runtime.exceptionThrown");
