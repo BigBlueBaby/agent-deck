@@ -43,15 +43,22 @@ export function redactProviderSecrets(value, secrets) {
 
 /** 生成兼容 Codex 模型目录格式的单选项配置，避免任意网关模型回退到官方模型。 */
 function writeGatewayCatalog(runtime, task, provider) {
-  const configured = provider.catalogPath || path.join(runtime.codexHome, "magpie-desktop-models.json");
-  if (task.provider === "magpie" && fs.statSync(configured, { throwIfNoEntry: false })?.isFile()) {
-    try {
-      const catalog = JSON.parse(fs.readFileSync(configured, "utf8"));
-      if (catalog.models?.some((item) => item.slug === task.model && item.shell_type && item.truncation_policy)) {
-        return { catalogPath: path.resolve(configured), cleanup() {} };
+  const candidates = [
+    provider.catalogPath,
+    path.join(runtime.codexHome, "magpie-models.json"),
+    path.join(runtime.codexHome, "magpie-desktop-models.json"),
+  ].filter(Boolean);
+  if (task.provider === "magpie") {
+    for (const configured of candidates) {
+      if (!fs.statSync(configured, { throwIfNoEntry: false })?.isFile()) continue;
+      try {
+        const catalog = JSON.parse(fs.readFileSync(configured, "utf8"));
+        if (catalog.models?.some((item) => item.slug === task.model && item.shell_type && item.truncation_policy)) {
+          return { catalogPath: path.resolve(configured), cleanup() {} };
+        }
+      } catch {
+        // 发现目录不一定是 Codex 可直接消费的目录，缺少执行元数据时按选中项生成。
       }
-    } catch {
-      // 发现目录不一定是 Codex 可直接消费的目录，缺少执行元数据时按选中项生成。
     }
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-deck-model-"));
@@ -66,7 +73,7 @@ function writeGatewayCatalog(runtime, task, provider) {
       shell_type: "shell_command", visibility: "list", supported_in_api: true, priority: 0,
       base_instructions: "You are a coding assistant. Follow the workspace instructions and task boundaries.",
       supports_reasoning_summaries: false, supports_reasoning_summary_parameter: false, support_verbosity: false,
-      apply_patch_tool_type: "function", truncation_policy: { mode: "tokens", limit: 10_000 },
+      apply_patch_tool_type: "freeform", truncation_policy: { mode: "tokens", limit: 10_000 },
       experimental_supported_tools: [], input_modalities: ["text", "image"],
     }] }), { mode: 0o600 });
   } catch (error) {

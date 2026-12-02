@@ -1,5 +1,7 @@
 import { App, applyDocumentTheme, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
 
+export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "2.0.0";
+
 /** 提取工具的结构化数据，兼容宿主以文本转发的响应，并保留服务端错误。 */
 export function toolData(result) {
   const content = result?.content?.find((block) => block.type === "text")?.text;
@@ -17,7 +19,7 @@ export function toolData(result) {
 
 /** 构造 MCP App 连接，先绑定首屏通知，再进行有时间上限的握手。 */
 export function hostApp({ onResult, onInput, onContext }) {
-  const app = new App({ name: "AgentDeck", version: "2.0.0" }, {}, { autoResize: false });
+  const app = new App({ name: "AgentDeck", version: APP_VERSION }, {}, { autoResize: false });
   app.ontoolresult = onResult;
   app.ontoolinput = ({ arguments: args }) => onInput(args);
   app.onhostcontextchanged = onContext;

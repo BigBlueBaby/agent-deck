@@ -28,6 +28,8 @@ export function buildDefaultConfig() {
       sidebarWidth: 268,
       sidebarCollapsed: false,
       quotaDisplayMode: "remaining", // "remaining" | "used"
+      autoCheckUpdates: true,
+      dismissedUpdateVersion: "",
       pollRunningMs: 3000,
       pollIdleMs: 15000,
     },
@@ -172,6 +174,8 @@ export function saveConfig(dataDir, patch = {}) {
   next.ui.sidebarWidth = Math.max(200, Math.min(420, Number(next.ui.sidebarWidth || 268)));
   next.ui.locale = next.ui.locale === "en" ? "en" : "zh-CN";
   next.ui.quotaDisplayMode = next.ui.quotaDisplayMode === "used" ? "used" : "remaining";
+  next.ui.autoCheckUpdates = next.ui.autoCheckUpdates !== false;
+  next.ui.dismissedUpdateVersion = String(next.ui.dismissedUpdateVersion || "").trim().slice(0, 40);
   if (!["burst", "balanced", "free_only"].includes(next.routing.quotaMode)) {
     next.routing.quotaMode = "balanced";
   }

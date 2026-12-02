@@ -182,7 +182,7 @@ async function main() {
       "deck_open", "deck_dispatch", "deck_status", "deck_read_result", "deck_feedback", "deck_close",
       "ui_get_snapshot", "ui_get_file_diff", "ui_revert_file", "ui_cancel_task", "ui_resume_task",
       "ui_add_human_note", "ui_sync_model_policy", "ui_set_quota_mode", "ui_detect_environment",
-      "ui_save_config", "ui_test_provider",
+      "ui_save_config", "ui_test_provider", "ui_check_update",
     ]) {
       assert.ok(names.includes(req), `缺少必需工具：${req}`);
     }
@@ -266,7 +266,41 @@ async function main() {
       mockUsageServer.close();
     }
 
-    console.log("[PASS 5/5] MCP Stdio 握手、17 个工具、脱敏隔离、Codex 配额尾部采集与帧预算验收通过");
+    // 5d. 验证动态版本号比较与 GitHub Releases 自动/手动更新检查
+    const { compareVersions, checkForUpdates, readPackageVersion } = await import("../src/core/updater.mjs");
+    assert.equal(compareVersions("v2.1.0", "2.0.0"), 1);
+    assert.equal(compareVersions("2.1.0", "2.1.0"), 0);
+    assert.equal(compareVersions("2.1.0-beta.1", "2.1.0"), -1);
+    assert.ok(/^\d+\.\d+\.\d+/.test(readPackageVersion(ROOT)));
+    let relHits = 0;
+    const mockReleaseServer = http.createServer((req, res) => {
+      relHits += 1;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        tag_name: "v2.9.0",
+        name: "AgentDeck v2.9.0",
+        body: "## 中文更新说明\n- 新增更新弹框与双语日志",
+        published_at: new Date().toISOString(),
+        html_url: "https://github.com/BigBlueBaby/agent-deck/releases/tag/v2.9.0",
+      }));
+    });
+    await new Promise((r) => mockReleaseServer.listen(0, "127.0.0.1", r));
+    try {
+      const { port } = mockReleaseServer.address();
+      const relUrl = `http://127.0.0.1:${port}/releases/latest`;
+      const u1 = await checkForUpdates({ currentVersion: "2.1.0", releasesUrl: relUrl });
+      assert.equal(u1.hasUpdate, true);
+      assert.equal(u1.latestVersion, "2.9.0");
+      assert.ok(u1.releaseNotes.includes("新增更新弹框"));
+      await checkForUpdates({ currentVersion: "2.1.0", releasesUrl: relUrl });
+      assert.equal(relHits, 1, "6h 缓存期内不应重复请求 GitHub Releases");
+      await checkForUpdates({ currentVersion: "2.1.0", force: true, releasesUrl: relUrl });
+      assert.equal(relHits, 2, "force=true 应强制重新请求 GitHub Releases");
+    } finally {
+      mockReleaseServer.close();
+    }
+
+    console.log("[PASS 5/5] MCP Stdio 握手、18 个工具、脱敏隔离、实时配额与更新检测验收通过");
     await client.close();
     client = null;
   } finally {

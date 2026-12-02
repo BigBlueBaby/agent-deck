@@ -9,7 +9,7 @@ export function setupView(ctx) {
       ${button("scan", t(busy("scan") ? "scanning" : "scan"), { symbol: "bolt", kind: "primary", disabled: !config || busy("scan") || busy("config") })}
     </div></header>
     <div class="view-scroll global-scroll" data-scroll-key="setup">
-      ${config ? `<div class="global-grid setup-grid">${runtimes(ctx)}${magpie(ctx)}${customProviders(ctx)}${guardrails(ctx)}</div>`
+      ${config ? `<div class="global-grid setup-grid">${runtimes(ctx)}${magpie(ctx)}${customProviders(ctx)}${guardrails(ctx)}${updatesCard(ctx)}</div>`
         : `<section class="card">${empty(t("loading"))}</section>`}
     </div>
   </section>`;
@@ -188,5 +188,33 @@ function guardrails(ctx) {
       </div>
       <div class="form-actions">${saveButton(ctx)}</div>
     </form>
+  </section>`;
+}
+
+/** 版本信息与自动/手动更新检查卡片，支持随时查看最新 Release 日志与一键复制升级指令。 */
+function updatesCard({ t, snapshot, busy, fmt, appVersion }) {
+  const upd = snapshot.updateStatus || {};
+  const autoCheck = snapshot.config?.ui?.autoCheckUpdates !== false;
+  const cur = appVersion || snapshot.appVersion || "2.0.0";
+  const hasUpdate = Boolean(upd.hasUpdate && upd.latestVersion);
+  const badgeHtml = hasUpdate
+    ? `<span class="badge state-reviewing">${esc(t("updateAvailableBadge", upd.latestVersion))}</span>`
+    : `<span class="badge success-badge">${esc(t("upToDate"))}</span>`;
+  return `<section class="card panel full update-card" data-scroll-anchor="updates">
+    <div class="panel-heading">
+      <h2>${icon("info", 17)}${esc(t("versionAndUpdates"))} ${badgeHtml}</h2>
+      <div class="form-actions">
+        ${button("open-update", t("viewChangelog"), { disabled: busy("update") })}
+        ${button("check-update", t(busy("update") ? "checkingUpdate" : "checkUpdates"), { kind: "primary", symbol: "refresh", disabled: busy("update") })}
+      </div>
+    </div>
+    ${facts([
+      [t("currentVersion"), `v${esc(cur)}`],
+      [t("latestVersion"), upd.latestVersion ? `v${esc(upd.latestVersion)}` : esc(t("unscanned"))],
+      [t("lastChecked"), upd.checkedAt ? esc(fmt.date(upd.checkedAt)) : esc(t("notCheckedYet"))],
+    ])}
+    <div class="update-card-toggle">
+      <label class="switch-label"><input type="checkbox" data-toggle="auto-update" ${autoCheck ? "checked" : ""}><span>${esc(t("autoCheckUpdates"))}</span></label>
+    </div>
   </section>`;
 }

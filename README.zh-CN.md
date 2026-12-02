@@ -201,10 +201,23 @@ npm run validate     # Antigravity 官方插件严格规范校验（agy plugin v
 
 ## 反馈与参与共建
 
+- **版本变更与更新日志**：查看 [CHANGELOG.md](CHANGELOG.md) 或 [GitHub Releases](https://github.com/BigBlueBaby/agent-deck/releases)（AgentDeck 插件内也自带自动检测更新、版本变更弹框与一键复制升级指令）
 - **遇到 Bug？** 欢迎提交 [Bug 反馈](https://github.com/BigBlueBaby/agent-deck/issues/new?template=bug_report.yml)
 - **想要新执行器适配或新功能？** 欢迎提交 [功能建议](https://github.com/BigBlueBaby/agent-deck/issues/new?template=feature_request.yml)
 - **使用交流与最佳实践**：欢迎前往 [GitHub Discussions 讨论区](https://github.com/BigBlueBaby/agent-deck/discussions)
 - **提交 PR 共建**：请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)
+
+---
+
+## Star History
+
+<a href="https://www.star-history.com/#BigBlueBaby/agent-deck&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=BigBlueBaby/agent-deck&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=BigBlueBaby/agent-deck&type=Date" />
+   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=BigBlueBaby/agent-deck&type=Date" />
+ </picture>
+</a>
 
 ---
 

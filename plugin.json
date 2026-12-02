@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "agent-deck",
   "displayName": "AgentDeck",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Multi-agent orchestration & visual review workbench for Antigravity: dispatch coding & review tasks to Codex CLI, Magpie, and any OpenAI-compatible provider with live progress, Diff rollback, and Parallax dynamic model routing.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

@@ -34,6 +34,9 @@ async function main() {
     ? path.join(ROOT, "src", "ui", "main.mjs")
     : path.join(ROOT, "src", "ui", "app.mjs");
 
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const appVersion = String(pkg?.version || "2.0.0").trim();
+
   const result = await esbuild.build({
     entryPoints: [entry],
     bundle: true,
@@ -43,6 +46,9 @@ async function main() {
     target: ["es2022"],
     write: false,
     platform: "browser",
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+    },
   });
 
   const jsCode = result.outputFiles[0].text.replace(/<\/script>/gi, "<\\/script>");

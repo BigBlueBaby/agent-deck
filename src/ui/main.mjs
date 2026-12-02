@@ -1,6 +1,7 @@
-import { callTool, hostApp, hostTheme, toolData, workspaceFileUrl } from "./api.mjs";
+import { APP_VERSION, callTool, hostApp, hostTheme, toolData, workspaceFileUrl } from "./api.mjs";
 import { translator } from "./i18n.mjs";
 import { button, esc, formats, icon } from "./components/common.mjs";
+import { markdown } from "./components/markdown.mjs";
 import { tasksView } from "./views/tasks.mjs";
 import { countdown, routingView } from "./views/routing.mjs";
 import { setupView } from "./views/setup.mjs";
@@ -37,10 +38,12 @@ let composing = false;
 let renderPending = false;
 let resetCatalog = false;
 let drag;
+let autoPromptedVersion = "";
 const locks = new Set();
 const scroll = new Map();
 const disclosures = new Map();
 const locale = () => snapshot.config?.ui?.locale === "en" ? "en" : "zh-CN";
+const currentVersion = () => snapshot.appVersion || APP_VERSION;
 const t = (key, ...args) => translator(locale())(key, ...args);
 const busy = (key) => locks.has(key) || key === "config" && locks.has("scan");
 
@@ -54,6 +57,11 @@ const dialog = document.createElement("dialog");
 dialog.className = "confirm-dialog";
 dialog.setAttribute("aria-label", "AgentDeck");
 root.after(dialog);
+
+const updateDialog = document.createElement("dialog");
+updateDialog.className = "update-dialog";
+updateDialog.setAttribute("aria-label", "AgentDeck Updates");
+dialog.after(updateDialog);
 
 /** 用户操作提示独立于主节点，不参与快照重绘。 */
 function toast(message, error = false) {
@@ -70,6 +78,81 @@ function errorText(error) {
   const message = error?.message ?? "operationFailed";
   return error?.code === -32001 || /timed out|timeout/i.test(message) ? t("requestTimeout") : t(message);
 }
+
+/** 更新弹框独立于主 DOM 渲染，支持查看版本差异、Markdown 更新日志与一键复制升级指令。 */
+function renderUpdateDialog() {
+  const status = snapshot.updateStatus || {};
+  const fmt = formats(locale());
+  const cur = currentVersion();
+  const latest = status.latestVersion || cur;
+  const hasUpdate = Boolean(status.hasUpdate);
+  const title = hasUpdate ? t("updateAvailable") : t("versionAndNotes");
+  const versionBar = hasUpdate
+    ? `<span class="version-chip">v${esc(cur)}</span><span class="version-arrow">→</span><span class="version-chip is-new">v${esc(latest)}</span>`
+    : `<span class="version-chip">v${esc(cur)}</span><span class="badge success-badge">${esc(t("upToDate"))}</span>`;
+  const published = status.publishedAt ? `<small class="muted">${esc(t("releasedAt", fmt.date(status.publishedAt)))}</small>` : "";
+  const notes = status.releaseNotes
+    ? `<div class="update-notes markdown">${markdown(status.releaseNotes)}</div>`
+    : `<p class="muted">${esc(status.error ? t(status.error) : t("noReleaseNotes"))}</p>`;
+  updateDialog.innerHTML = `<div class="update-dialog-head">
+      <div><h2>${esc(title)}</h2><div class="update-version-bar">${versionBar}${published}</div></div>
+      <button type="button" class="button ghost icon-only" data-update-action="close" aria-label="${esc(t("close"))}">✕</button>
+    </div>
+    ${notes}
+    <div class="update-dialog-foot">
+      <div class="update-dialog-left">
+        <button type="button" class="button" data-update-action="check" ${busy("update") ? "disabled" : ""}>${esc(t(busy("update") ? "checkingUpdate" : "checkUpdates"))}</button>
+        ${hasUpdate ? `<button type="button" class="button ghost" data-update-action="skip">${esc(t("skipVersion"))}</button>` : ""}
+      </div>
+      <div class="update-dialog-right">
+        <button type="button" class="button" data-update-action="open-release">${esc(t("openRelease"))}</button>
+        <button type="button" class="button primary" data-update-action="copy-upgrade">${esc(t("copyUpgradePrompt"))}</button>
+      </div>
+    </div>`;
+}
+
+function openUpdateDialog() {
+  if (dialog.open) return;
+  renderUpdateDialog();
+  if (!updateDialog.open) updateDialog.showModal();
+}
+
+updateDialog.addEventListener("click", async (event) => {
+  if (event.target === updateDialog) { updateDialog.close(); return; }
+  const btn = event.target.closest("[data-update-action]");
+  if (!btn || btn.disabled) return;
+  const action = btn.dataset.updateAction;
+  if (action === "close") { updateDialog.close(); return; }
+  if (action === "check") {
+    await actions["check-update"]?.(null, null, { fromDialog: true });
+    if (updateDialog.open) renderUpdateDialog();
+    return;
+  }
+  if (action === "skip") {
+    const latest = snapshot.updateStatus?.latestVersion;
+    updateDialog.close();
+    if (latest) await perform("config", () => saveConfig({ ui: { dismissedUpdateVersion: latest } }), { redraw: false });
+    toast(t("versionSkipped", latest || ""));
+    return;
+  }
+  if (action === "open-release") {
+    const url = snapshot.updateStatus?.releaseUrl || "https://github.com/BigBlueBaby/agent-deck/releases";
+    try {
+      if (app) await app.openLink({ url }, { timeout: connectionTimeout });
+    } catch {
+      toast(t("operationFailed"), true);
+    }
+    return;
+  }
+  if (action === "copy-upgrade") {
+    try {
+      await copyText(t("upgradePromptText"));
+      toast(t("upgradePromptCopied"));
+    } catch (error) {
+      toast(errorText(error), true);
+    }
+  }
+});
 
 /** 原生 dialog 在沙箱内提供二次确认，不依赖宿主启用浏览器模态框。 */
 function confirmAction(message, action) {
@@ -158,6 +241,8 @@ function render() {
   const language = button("language", "中 / EN", {
     kind: "ghost language-button", disabled: !snapshot.config || busy("config"), accessible: t("switchLanguage"),
   });
+  const hasUpdate = Boolean(snapshot.updateStatus?.hasUpdate);
+  const versionBadge = `<button type="button" class="button ghost version-pill ${hasUpdate ? "has-update" : ""}" data-action="open-update" title="${esc(hasUpdate ? t("updateAvailableTip", snapshot.updateStatus.latestVersion) : t("versionAndNotes"))}" aria-label="${esc(t("versionAndNotes"))}"><span>v${esc(currentVersion())}</span>${hasUpdate ? '<i class="update-dot" aria-hidden="true"></i>' : ""}</button>`;
   const brand = `<span class="brand">${icon("brand", 23)}<strong>AgentDeck</strong></span>`;
   const status = connection === "ready" ? "" : `<div class="connection ${connection === "offline" ? "is-offline" : ""}" role="status">
     <span>${esc(t(connection === "offline" ? "offline" : attempt ? "reconnecting" : "connecting", attempt))}</span>
@@ -165,10 +250,10 @@ function render() {
   document.documentElement.lang = locale();
   root.innerHTML = `<div class="shell" style="--sidebar-width:${ui.width}px">
     ${narrow ? "" : `<aside class="rail"><span class="rail-brand" title="AgentDeck" aria-label="AgentDeck">${icon("brand", 24)}</span>
-      ${navigation(false)}<div class="rail-footer">${language}<small>v2.0</small></div></aside>`}
-    <main class="workspace">${narrow ? `<div class="masthead">${brand}${language}</div>${navigation(true)}` : ""}${status}
+      ${navigation(false)}<div class="rail-footer">${language}${versionBadge}</div></aside>`}
+    <main class="workspace">${narrow ? `<div class="masthead">${brand}<div class="masthead-right">${versionBadge}${language}</div></div>${navigation(true)}` : ""}${status}
       ${snapshot.truncated ? `<div class="snapshot-notice">${esc(t("truncated"))}</div>` : ""}
-      ${views[ui.view]({ t, snapshot, ui, busy, narrow, locale: locale(), fmt: formats(locale()) })}
+      ${views[ui.view]({ t, snapshot, ui, busy, narrow, locale: locale(), fmt: formats(locale()), appVersion: currentVersion() })}
     </main></div>`;
   for (const item of root.querySelectorAll("[data-disclosure]")) {
     if (disclosures.has(item.dataset.disclosure)) item.open = disclosures.get(item.dataset.disclosure);
@@ -182,6 +267,7 @@ function render() {
     if (typeof focus.start === "number" && next.selectionStart != null) next.setSelectionRange(focus.start, focus.end, focus.direction);
   }
   restoreScroll();
+  if (updateDialog.open) renderUpdateDialog();
 }
 
 /** 剔除采样时钟，保留业务数据、真实用量变化以及返回裁剪状态。 */
@@ -214,6 +300,13 @@ function acceptSnapshot(value) {
     if (!["running", "queued"].includes(task.status)) ui.cancelling.delete(task.id);
   }
   render();
+  if (updateDialog.open) renderUpdateDialog();
+  const upd = incoming.updateStatus;
+  if (upd?.hasUpdate && upd.latestVersion && incoming.config?.ui?.autoCheckUpdates !== false &&
+    upd.latestVersion !== incoming.config?.ui?.dismissedUpdateVersion && upd.latestVersion !== autoPromptedVersion) {
+    autoPromptedVersion = upd.latestVersion;
+    queueMicrotask(openUpdateDialog);
+  }
   return true;
 }
 
@@ -565,6 +658,28 @@ const actions = {
     render();
     return perform("quota-display", () => saveConfig({ ui: { quotaDisplayMode: next } }), { redraw: false });
   },
+  "open-update": async () => {
+    openUpdateDialog();
+    if (!snapshot.updateStatus?.checkedAt && app && connection === "ready") {
+      await actions["check-update"](null, null, { fromDialog: true, silent: true });
+      if (updateDialog.open) renderUpdateDialog();
+    }
+  },
+  "check-update": (_, __, opts = {}) => perform("update", async () => {
+    const result = await invoke("ui_check_update", { force: true, ...selection() });
+    acceptSnapshot(result);
+    const upd = result.updateStatus;
+    if (upd?.error) {
+      if (!opts.silent) toast(t(upd.error), true);
+      return;
+    }
+    if (upd?.hasUpdate) {
+      if (!opts.silent) toast(t("updateFoundToast", upd.latestVersion));
+      openUpdateDialog();
+    } else if (!opts.silent) {
+      toast(t("alreadyLatestToast", currentVersion()));
+    }
+  }),
   tab: (id) => {
     if (tabs.has(id) && id !== ui.tab) {
       ui.tab = id;
@@ -766,6 +881,9 @@ root.addEventListener("change", (event) => {
   if (element.dataset.toggle === "reasoning") {
     ui.reasoning = element.checked;
     render();
+  }
+  if (element.dataset.toggle === "auto-update") {
+    void perform("config", () => saveConfig({ ui: { autoCheckUpdates: element.checked } }), { redraw: false });
   }
   if (element.dataset.model) {
     ui.models = new Set(ui.models ?? snapshot.config.providers.magpie.selectedModels ?? []);

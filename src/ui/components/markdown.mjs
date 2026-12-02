@@ -41,18 +41,36 @@ export function markdown(value) {
     if (index % 2 === 1) return `<pre class="message-code">${esc(section)}</pre>`;
     return section.split(/\n\s*\n/).filter((block) => block.trim()).map((block) => {
       const lines = block.trim().split("\n");
-      if (lines.every((line) => /^\s*[-*]\s+/.test(line))) {
-        return `<ul>${lines.map((line) => `<li>${inlineMarkdown(line.replace(/^\s*[-*]\s+/, ""))}</li>`).join("")}</ul>`;
-      }
-      if (lines.every((line) => /^\s*\d+\.\s+/.test(line))) {
-        return `<ol>${lines.map((line) => `<li>${inlineMarkdown(line.replace(/^\s*\d+\.\s+/, ""))}</li>`).join("")}</ol>`;
-      }
-      return lines.map((line) => {
+      const out = [];
+      let listType = "";
+      let listItems = [];
+      const flushList = () => {
+        if (!listItems.length) return;
+        out.push(`<${listType}>${listItems.join("")}</${listType}>`);
+        listType = "";
+        listItems = [];
+      };
+      for (const line of lines) {
+        if (/^\s*[-*]\s+/.test(line)) {
+          if (listType && listType !== "ul") flushList();
+          listType = "ul";
+          listItems.push(`<li>${inlineMarkdown(line.replace(/^\s*[-*]\s+/, ""))}</li>`);
+          continue;
+        }
+        if (/^\s*\d+\.\s+/.test(line)) {
+          if (listType && listType !== "ol") flushList();
+          listType = "ol";
+          listItems.push(`<li>${inlineMarkdown(line.replace(/^\s*\d+\.\s+/, ""))}</li>`);
+          continue;
+        }
+        flushList();
         const heading = /^#{1,6}\s+(.+)$/.exec(line);
-        if (heading) return `<p><strong>${inlineMarkdown(heading[1])}</strong></p>`;
-        if (/^>\s?/.test(line)) return `<blockquote>${inlineMarkdown(line.replace(/^>\s?/, ""))}</blockquote>`;
-        return `<p>${inlineMarkdown(line)}</p>`;
-      }).join("");
+        if (heading) out.push(`<p><strong>${inlineMarkdown(heading[1])}</strong></p>`);
+        else if (/^>\s?/.test(line)) out.push(`<blockquote>${inlineMarkdown(line.replace(/^>\s?/, ""))}</blockquote>`);
+        else out.push(`<p>${inlineMarkdown(line)}</p>`);
+      }
+      flushList();
+      return out.join("");
     }).join("");
   }).join("");
 }

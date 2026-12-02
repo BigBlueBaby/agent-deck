@@ -247,8 +247,24 @@ progress.is-low::-moz-progress-bar { background: var(--amber); }
 .toast { justify-self: end; max-width: 100%; padding: 7px 10px; color: var(--fg); border: 1px solid var(--border-control); border-radius: 8px; background: var(--bg-card); box-shadow: 0 4px 20px #0002; overflow-wrap: anywhere; }
 .toast-error { color: var(--red); }
 .confirm-dialog { max-width: min(370px, calc(100% - 24px)); padding: 14px; color: var(--fg); background: var(--bg-card); border: 1px solid var(--border-control); border-radius: var(--radius); box-shadow: 0 12px 30px #0003; overflow-wrap: anywhere; }
-.confirm-dialog::backdrop { background: #0006; }
+.confirm-dialog::backdrop, .update-dialog::backdrop { background: #0006; }
 .confirm-dialog p { margin: 6px 0 12px; }
+.masthead-right { display: flex; align-items: center; gap: 4px; }
+.version-pill { position: relative; padding: 2px 5px; font-size: 10px; font-weight: 600; color: var(--muted); border-radius: 6px; }
+.version-pill.has-update { color: var(--accent); background: var(--accent-soft); }
+.update-dot { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg-rail); }
+.update-card .facts { margin-top: 8px; }
+.update-card-toggle { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+.update-dialog { width: min(560px, calc(100% - 24px)); max-width: calc(100% - 24px); margin: auto; padding: 16px 18px; color: var(--fg); background: var(--bg-card); border: 1px solid var(--border-control); border-radius: 12px; box-shadow: 0 16px 40px #0004; overflow-wrap: anywhere; }
+.update-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); }
+.update-dialog-head h2 { margin: 0 0 5px; font-size: 15px; }
+.update-version-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.version-chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 650; background: var(--bg-canvas); border: 1px solid var(--border-subtle); }
+.version-chip.is-new { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--border-subtle)); }
+.version-arrow { color: var(--muted); font-size: 12px; }
+.update-notes { max-height: min(44vh, 340px); overflow-y: auto; margin: 12px 0; padding: 10px 12px; background: var(--bg-canvas); border: 1px solid var(--border-subtle); border-radius: 9px; font-size: 12px; }
+.update-dialog-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+.update-dialog-left, .update-dialog-right { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .clipboard-field { position: fixed; inset: 0 auto auto 0; width: 1px; height: 1px; opacity: 0; }
 
 @media (max-width: 859.98px) {

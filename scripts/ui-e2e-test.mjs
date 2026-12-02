@@ -93,6 +93,7 @@ function buildMockData() {
   );
 
   const snapshot = {
+    appVersion: "2.1.0",
     generatedAt: now,
     selectedTaskId: task1.id,
     tasks: [task1, task2],
@@ -290,6 +291,19 @@ window.addEventListener("message", (evt) => {
     } else if (name === "ui_add_human_note") {
       hostState.snapshot.messages.push({ id: "m_new_" + Date.now(), round: 1, sender: "human", kind: "note", content: args.content, createdAt: new Date().toISOString() });
       sc = structuredClone(hostState.snapshot);
+    } else if (name === "ui_check_update") {
+      hostState.snapshot.updateStatus = {
+        currentVersion: hostState.snapshot.appVersion || "2.1.0",
+        latestVersion: "2.2.0",
+        hasUpdate: true,
+        releaseName: "AgentDeck v2.2.0",
+        releaseNotes: "### 中文更新说明\\n- 新增 Claude Code CLI 适配器预览\\n- 优化更新弹框与实时剩余额度展示\\n\\n### English Notes\\n- Added Claude Code CLI adapter preview",
+        publishedAt: new Date().toISOString(),
+        releaseUrl: "https://github.com/BigBlueBaby/agent-deck/releases/tag/v2.2.0",
+        checkedAt: new Date().toISOString(),
+        error: "",
+      };
+      sc = structuredClone(hostState.snapshot);
     }
     frame.contentWindow.postMessage({ jsonrpc: "2.0", id: msg.id, result: { isError: false, content: [], structuredContent: sc } }, "*");
   }
@@ -406,8 +420,13 @@ async function main() {
       assert.equal(overflows.length, 0, `[${label}] 发现横向滚动条溢出：${JSON.stringify(overflows)}`);
     };
 
-    // 1. 1440px 全屏亮色：验证工单台、零横滚、侧栏存在、宽屏检查器存在、无重复顶部下拉
+    // 1. 1440px 全屏亮色：等待首屏快照就绪，验证工单台、零横滚、侧栏存在、宽屏检查器存在、无重复顶部下拉
     await setViewport(1440, 900);
+    for (let i = 0; i < 25; i++) {
+      const ready = await evalFrame(`return Boolean(doc?.querySelector(".inspector-wide"));`);
+      if (ready) break;
+      await sleep(200);
+    }
     const init = await evalFrame(`
       return {
         bodyText: doc.body.innerText.slice(0, 300),
@@ -508,6 +527,19 @@ async function main() {
     assert.ok(setupText.includes("workbuddy") || setupText.includes("DeepSeek"), "扫描后应展示 Magpie 分组模型");
     await assertNoHorizontalOverflow("1440px-setup");
     await shot("1440-setup-light.png");
+
+    // 5a. 验证点击「检查更新」弹出更新日志弹框并展示版本号变化与 Markdown 日志
+    await evalFrame(`doc.querySelector('[data-action="check-update"]').click();`);
+    await sleep(350);
+    const updateModalCheck = await evalFrame(`
+      const dlg = doc.querySelector("dialog.update-dialog");
+      return { open: Boolean(dlg?.open), text: dlg?.innerText || "" };
+    `);
+    assert.equal(updateModalCheck.open, true, "发现新版本时应自动弹出 update-dialog 更新弹框");
+    assert.ok(updateModalCheck.text.includes("v2.2.0") && updateModalCheck.text.includes("中文更新说明"), "更新弹框应展示新版本号与更新日志");
+    await shot("1440-update-modal.png");
+    await evalFrame(`doc.querySelector('dialog.update-dialog [data-update-action="close"]').click();`);
+    await sleep(200);
 
     // 5b. 验证中英双语实时切换
     await evalFrame(`doc.querySelector('[data-action="language"]').click();`);

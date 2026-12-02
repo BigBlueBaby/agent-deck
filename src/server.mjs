@@ -14,6 +14,7 @@ import { DeckDb, nowIso } from "./core/db.mjs";
 import { revertSingleFileChange } from "./core/git_snapshot.mjs";
 import { resolveModelPolicy, syncModelPolicy, triggerBackgroundPolicyRefreshIfStale } from "./core/model_policy.mjs";
 import { getLatestCodexQuota, readAntigravityTaskTelemetry, readAntigravityWindowStats, readCodexThreadTelemetry } from "./core/telemetry.mjs";
+import { checkForUpdates, getCachedUpdateStatus, readPackageVersion } from "./core/updater.mjs";
 import { listGuardrailPresets } from "./guardrails/presets.mjs";
 import { resolveCodexHome } from "./providers/codex_plus.mjs";
 import { detectAllProviders, testOpenAICompatProvider } from "./providers/openai_compat.mjs";
@@ -23,6 +24,7 @@ export const APP_URI = "ui://agent-deck/app.html";
 const FRAME_BYTES = 200_000;
 const HTML_RESOURCE_MAX_BYTES = 2 * 1024 * 1024; // 官方 MCP App 资源上限为 10 MiB，这里设为 2 MiB 安全预算
 const APP_ROOT = fileURLToPath(new URL("../", import.meta.url));
+const APP_VERSION = readPackageVersion(APP_ROOT);
 const entrypoints = [{ type: "aux_pane", title: "AgentDeck" }, { type: "global", title: "AgentDeck" }];
 const mode = z.enum(["burst", "balanced", "free_only"]);
 const id = z.string().min(1).max(160);
@@ -43,6 +45,7 @@ const configPatch = z.object({
   ui: z.object({
     locale: z.enum(["zh-CN", "en"]).optional(), sidebarWidth: z.number().finite().optional(),
     sidebarCollapsed: z.boolean().optional(), quotaDisplayMode: z.enum(["remaining", "used"]).optional(),
+    autoCheckUpdates: z.boolean().optional(), dismissedUpdateVersion: z.string().max(40).optional(),
     pollRunningMs: z.number().int().positive().optional(), pollIdleMs: z.number().int().positive().optional(),
   }).strict().optional(),
   routing: z.object({
@@ -126,6 +129,7 @@ function fitToolResult(value, appOnly, isError = false, opensApp = false) {
   if (value.tasks) value.tasks = value.tasks.slice(0, 12);
   if (value.usage?.byModelEffort) value.usage.byModelEffort = value.usage.byModelEffort.slice(0, 30);
   if (value.modelPolicy?.eligibleModels) value.modelPolicy.eligibleModels = value.modelPolicy.eligibleModels.slice(0, 40);
+  if (typeof value.updateStatus?.releaseNotes === "string") value.updateStatus.releaseNotes = value.updateStatus.releaseNotes.slice(0, 1200);
   frame = render();
   if (frame !== overflow) return frame;
   if (value.fileChanges) value.fileChanges = value.fileChanges.slice(0, 20);
@@ -208,7 +212,7 @@ export function createDeckServer({ dataDir }) {
     return resolveModelPolicy(dataDir, config, latest && (latest.reachable || latest.totalModels) ? latest : undefined, status?.custom);
   };
   const runner = new DeckRunner({ db, getConfig, getPolicy });
-  const server = new McpServer({ name: "agent-deck", version: "2.0.0" });
+  const server = new McpServer({ name: "agent-deck", version: APP_VERSION });
   const appMeta = { resourceUri: APP_URI, visibility: ["app"] };
   const knownSecrets = new Set();
 
@@ -261,6 +265,8 @@ export function createDeckServer({ dataDir }) {
     const antigravityTaskId = messages.find((message) => message.kind === "brief")?.meta?.antigravityTaskId;
     return {
       generatedAt: nowIso(),
+      appVersion: APP_VERSION,
+      updateStatus: getCachedUpdateStatus(APP_VERSION),
       selectedTaskId: selected?.id ?? "",
       tasks: tasks.map(taskCard), selectedTask: selected ?? null,
       selectedTaskMetrics: selected ? {
@@ -433,6 +439,12 @@ export function createDeckServer({ dataDir }) {
         : baseUrl === saved?.baseUrl ? saved?.apiKey : "";
       return testOpenAICompatProvider({ baseUrl, apiKey });
     }, appRead);
+  register("ui_check_update", "检查 GitHub Releases 最新版本并返回更新日志", {
+    taskId: taskSelection.taskId, force: z.boolean().optional(),
+  }, async ({ taskId, force = true }) => {
+    const updateStatus = await checkForUpdates({ currentVersion: APP_VERSION, force });
+    return { ...await snapshot({ taskId }), updateStatus };
+  }, appRead);
 
   // 3. 注册 UI 资源和延迟维护，MCP 握手无需等待历史日志或网络（UI HTML 允许 2 MiB，工具调用严格限制 200 KB）。
   registerAppResource(server, "AgentDeck", APP_URI, {
@@ -445,9 +457,13 @@ export function createDeckServer({ dataDir }) {
   });
 
   const refresh = () => {
-    void triggerBackgroundPolicyRefreshIfStale(dataDir, getConfig())?.catch(() => {
+    const cfg = getConfig();
+    void triggerBackgroundPolicyRefreshIfStale(dataDir, cfg)?.catch(() => {
       process.stderr.write("AgentDeck 后台模型策略同步失败\n");
     });
+    if (cfg.ui?.autoCheckUpdates !== false) {
+      void checkForUpdates({ currentVersion: APP_VERSION }).catch(() => {});
+    }
   };
   const startup = setTimeout(() => {
     try {

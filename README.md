@@ -201,10 +201,23 @@ npm run validate     # Official Antigravity plugin strict validation (agy plugin
 
 ## Feedback & Contributing
 
+- **Changelog & Releases**: See [CHANGELOG.md](CHANGELOG.md) or [GitHub Releases](https://github.com/BigBlueBaby/agent-deck/releases) (AgentDeck also checks for new releases automatically and displays release notes right inside the UI)
 - **Found a bug?** Open a [Bug Report](https://github.com/BigBlueBaby/agent-deck/issues/new?template=bug_report.yml)
 - **Want a new adapter or feature?** Open a [Feature Request](https://github.com/BigBlueBaby/agent-deck/issues/new?template=feature_request.yml)
 - **Questions or tips?** Join [GitHub Discussions](https://github.com/BigBlueBaby/agent-deck/discussions)
 - **Pull Requests welcome!** Read [CONTRIBUTING.md](CONTRIBUTING.md)
+
+---
+
+## Star History
+
+<a href="https://www.star-history.com/#BigBlueBaby/agent-deck&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=BigBlueBaby/agent-deck&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=BigBlueBaby/agent-deck&type=Date" />
+   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=BigBlueBaby/agent-deck&type=Date" />
+ </picture>
+</a>
 
 ---
 

@@ -93,6 +93,24 @@ const labels = {
   providerNameRequired: ["请输入供应商名称", "Enter a provider name"],
   operationFailed: ["操作失败", "Action failed"], requestTimeout: ["请求超时", "Request timed out"],
   truncated: ["服务端缩减了本次返回内容。", "The server shortened this response."],
+  versionAndUpdates: ["版本与更新", "Version & Updates"], versionAndNotes: ["版本与更新日志", "Version & Release Notes"],
+  currentVersion: ["当前版本", "Current version"], latestVersion: ["最新版本", "Latest version"],
+  lastChecked: ["上次检查", "Last checked"], notCheckedYet: ["尚未检查", "Not checked yet"],
+  autoCheckUpdates: ["启动时自动检查 GitHub 新版本并弹窗提示", "Automatically check GitHub Releases for updates"],
+  checkUpdates: ["检查更新", "Check for updates"], checkingUpdate: ["检查中…", "Checking…"],
+  viewChangelog: ["查看更新日志", "Release notes"], updateAvailable: ["发现 AgentDeck 新版本", "AgentDeck Update Available"],
+  updateAvailableBadge: ["有新版本 v{0}", "v{0} available"], updateAvailableTip: ["发现新版本 v{0}，点击查看更新内容", "Update v{0} available — click to view"],
+  upToDate: ["已是最新", "Up to date"], releasedAt: ["发布于 {0}", "Released {0}"],
+  noReleaseNotes: ["暂无更新说明，可点击「检查更新」拉取最新 GitHub Release 日志。", "No release notes loaded yet. Click Check for updates to fetch the latest GitHub Release."],
+  skipVersion: ["忽略此版本", "Skip this version"], versionSkipped: ["已忽略 v{0} 的自动弹窗提醒", "Dismissed automatic prompt for v{0}"],
+  openRelease: ["查看 GitHub Release", "Open Release"], copyUpgradePrompt: ["复制一键升级指令", "Copy Upgrade Prompt"],
+  upgradePromptCopied: ["已复制安全升级指令，粘贴到 Antigravity 对话即可无损升级", "Upgrade prompt copied — paste into Antigravity chat to upgrade safely"],
+  updateFoundToast: ["发现新版本 v{0}", "New version v{0} available"], alreadyLatestToast: ["当前已是最新版本 v{0}", "You are up to date (v{0})"],
+  updateCheckFailed: ["暂时无法连接 GitHub 检查更新，请稍后重试", "Could not reach GitHub to check for updates"],
+  upgradePromptText: [
+    "帮我将 AgentDeck 插件升级到 https://github.com/BigBlueBaby/agent-deck 最新版本：请浅克隆到临时目录，运行 `npm install`、`npm run build:ui` 和 `npm run test:smoke` 验证通过后，执行 `npm run install:local` 无损覆盖安装（保留我的 config.json 和 SQLite 工单历史），清理临时目录并汇报升级前后版本号。",
+    "Please upgrade my AgentDeck plugin to the latest release from https://github.com/BigBlueBaby/agent-deck: shallow-clone into a temp directory, run `npm install`, `npm run build:ui`, and `npm run test:smoke`, then run `npm run install:local` to upgrade cleanly while preserving my config.json and SQLite history, remove the temp folder, and report the old -> new version.",
+  ],
 };
 
 /** 创建当前语言的译文函数，保留服务端原始值并按位置插入计数。 */
