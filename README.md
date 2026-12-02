@@ -69,7 +69,7 @@ Please install the AgentDeck plugin from https://github.com/BigBlueBaby/agent-de
 5. If `agy` CLI is available, run `agy plugin validate ~/.gemini/config/plugins/agent-deck --strict` and report the install path and detected `codex` CLI status.
 ```
 
-> Future upgrades are just one click: open the version badge in the bottom-left corner of AgentDeck and click **Copy Upgrade Prompt**.
+> Future upgrades happen right inside the plugin: click the version pill in the bottom-left corner and hit **Upgrade Now** — with automatic mirror fallback when GitHub is slow, strict SHA-256 verification, and zero data loss.
 
 <details>
 <summary><strong>Option B · Manual CLI Install (Developers / Contributors)</strong></summary>
@@ -112,9 +112,9 @@ Opening **Routing & Quotas** refreshes your live Codex 5h & 7d remaining quotas 
   <img src="docs/screenshots/routing-light.png" width="880" alt="Routing & Quotas: dual SVG remaining quota rings, 3 modes, and Parallax matrix" />
 </p>
 
-### Clear Hover Tooltips & Built-in Update Checker
+### Clear Hover Tooltips & 1-Click In-Plugin Self-Upgrade
 
-Every toggle, protocol choice, path override, and safety preset includes plain-language descriptions and hover tooltips. Built-in rate-limit-free GitHub Releases checking notifies you quietly when a new version ships, complete with rendered release notes and 1-click upgrade prompt copying.
+Every toggle, protocol choice, path override, and safety preset includes plain-language descriptions and hover tooltips. Built-in rate-limit-free update checks let you **upgrade directly inside the plugin in one click** — automatically falling back to fast GitHub mirrors when direct access is slow, enforcing strict `SHA-256` verification, and preserving all local configs and SQLite history.
 
 <table>
 <tr>

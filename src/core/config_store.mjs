@@ -12,8 +12,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { normalizePresetId } from "../guardrails/presets.mjs";
+import { normalizeMirrorPrefix } from "./updater.mjs";
 
 const CONFIG_FILENAME = "config.json";
+const UPDATE_MIRROR_MODES = new Set(["auto", "direct", "mirror"]);
 
 /**
  * 构建开源默认配置模板（跨平台零硬编码）。
@@ -30,6 +32,8 @@ export function buildDefaultConfig() {
       quotaDisplayMode: "remaining", // "remaining" | "used"
       autoCheckUpdates: true,
       dismissedUpdateVersion: "",
+      updateMirrorMode: "auto", // 智能切换、仅直连、优先镜像
+      customUpdateMirror: "",   // 可选镜像前缀，留空使用内置通道
       pollRunningMs: 3000,
       pollIdleMs: 15000,
     },
@@ -132,6 +136,8 @@ export function loadConfig(dataDir) {
     const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
     const merged = deepMerge(defaults, parsed);
     merged.guardrails.activePreset = normalizePresetId(merged.guardrails?.activePreset);
+    merged.ui.updateMirrorMode = UPDATE_MIRROR_MODES.has(merged.ui.updateMirrorMode) ? merged.ui.updateMirrorMode : "auto";
+    merged.ui.customUpdateMirror = normalizeMirrorPrefix(merged.ui.customUpdateMirror);
     return merged;
   } catch {
     return defaults;
@@ -176,6 +182,10 @@ export function saveConfig(dataDir, patch = {}) {
   next.ui.quotaDisplayMode = next.ui.quotaDisplayMode === "used" ? "used" : "remaining";
   next.ui.autoCheckUpdates = next.ui.autoCheckUpdates !== false;
   next.ui.dismissedUpdateVersion = String(next.ui.dismissedUpdateVersion || "").trim().slice(0, 40);
+  next.ui.updateMirrorMode = UPDATE_MIRROR_MODES.has(next.ui.updateMirrorMode) ? next.ui.updateMirrorMode : "auto";
+  const mirror = next.ui.customUpdateMirror;
+  next.ui.customUpdateMirror = normalizeMirrorPrefix(mirror);
+  if (typeof mirror !== "string" || (mirror.trim() && !next.ui.customUpdateMirror)) throw new Error("updateMirrorInvalid");
   if (!["burst", "balanced", "free_only"].includes(next.routing.quotaMode)) {
     next.routing.quotaMode = "balanced";
   }

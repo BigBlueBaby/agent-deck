@@ -5,16 +5,19 @@
  * 2. 配置持久化、敏感 API Key 严格掩码脱敏（绝不回显明文）；
  * 3. read-only 零扫描、重型目录过滤、通用安全密钥告警与单文件安全回滚；
  * 4. Burst / Balanced / Free-Only 三模式动态路由；
- * 5. 真实 Stdio MCP Server 握手、17 个工具清单、环境探测、配置保存与 200 KB 帧预算保险丝。
+ * 5. 真实 Stdio MCP Server 握手、19 个工具清单、200 KB 帧预算与安全自更新。
  *
  * @author AgentDeck Contributors
  * @since 2026-11-27
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { buildDefaultConfig, loadConfig, saveConfig, sanitizeConfigForClient } from "../src/core/config_store.mjs";
@@ -22,12 +25,222 @@ import { DeckDb } from "../src/core/db.mjs";
 import { captureBaseline, collectChangesAfterRun, revertSingleFileChange } from "../src/core/git_snapshot.mjs";
 import { resolveRoutingDecision } from "../src/core/router.mjs";
 import { buildFallbackPolicy } from "../src/core/model_policy.mjs";
+import { createTarGz, extractTarGz } from "../src/core/tar_bundle.mjs";
+import { buildCandidateUrls, checkForUpdates, compareVersions, getCachedUpdateStatus, getInstallState, installUpdate, normalizeMirrorPrefix, readPackageVersion } from "../src/core/updater.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
 async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+/** 重算测试 tar 首条记录的头校验和，使篡改后的条目到达实际路径和类型校验。 */
+function editTarHeader(bundle, edit) {
+  const tar = gunzipSync(bundle);
+  const header = tar.subarray(0, 512);
+  edit(header);
+  header.fill(32, 148, 156);
+  const sum = header.reduce((total, byte) => total + byte, 0);
+  header.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148, "ascii");
+  return gzipSync(tar);
+}
+
+/** 通过真实回环 HTTP 检查超时容灾、摘要验证、安装回滚、数据和源码保护。 */
+async function testSelfUpdate(tmpBase, atom) {
+  const source = path.join(tmpBase, "release-fixture");
+  const appRoot = path.join(tmpBase, "installed-plugin");
+  const dataDir = path.join(appRoot, "plugin_data");
+  const currentVersion = "2.2.0";
+  const targetVersion = "2.3.0";
+  const assetName = `agent-deck-v${targetVersion}.tar.gz`;
+  const bundleFile = path.join(tmpBase, assetName);
+  const longPath = `src/${"长目录".repeat(10)}/${"长文件".repeat(8)}.txt`;
+  const files = {
+    "package.json": JSON.stringify({ version: targetVersion }),
+    "plugin.json": JSON.stringify({ version: targetVersion }),
+    "rules/AGENTS.md": "automatic",
+    "src/server.mjs": "new-server",
+    "dist/workbench.html": "new-ui",
+    [longPath]: "中文长路径",
+  };
+  const writeFiles = (root, entries) => {
+    for (const [name, value] of Object.entries(entries)) {
+      const file = path.join(root, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, value);
+    }
+  };
+
+  // 1. 生成标准包，检查 UTF-8 prefix、路径穿越、非法链接、文件数和体积边界。
+  writeFiles(source, files);
+  createTarGz(source, ["package.json", "plugin.json", "rules", "src", "dist"], bundleFile);
+  const bundle = fs.readFileSync(bundleFile);
+  const extracted = path.join(tmpBase, "extracted-bundle");
+  extractTarGz(bundle, extracted);
+  assert.equal(fs.readFileSync(path.join(extracted, longPath), "utf8"), files[longPath]);
+  for (const unsafe of ["../evil", "..\\evil", "C:/evil", "/evil", "src/evil:stream"]) {
+    const traversal = editTarHeader(bundle, (header) => {
+      header.fill(0, 0, 100);
+      header.write(unsafe, 0, 100, "utf8");
+    });
+    assert.throws(() => extractTarGz(traversal, extracted), /Unsafe tar entry path/);
+  }
+  for (const type of ["1", "2"]) {
+    assert.throws(() => extractTarGz(editTarHeader(bundle, (head) => head.write(type, 156)), extracted), /Unsupported tar entry type/);
+  }
+  assert.throws(() => extractTarGz(bundle, extracted, { maxFiles: 1 }), /limit|larger/i);
+  assert.throws(() => extractTarGz(bundle, extracted, { maxBytes: 20 }), /Tar byte limit/);
+  assert.ok(!fs.existsSync(path.join(tmpBase, "evil")));
+
+  // 2. 直连 Atom 响应头超时，镜像返回 Atom。包直连 503，首个镜像返回篡改后的 gzip。
+  const tampered = Buffer.from(bundle);
+  tampered[tampered.length - 1] ^= 1;
+  const sha = createHash("sha256").update(bundle).digest("hex");
+  const manifest = `${sha}  ${assetName}\n`;
+  const hits = [];
+  let assetMissing = false;
+  let allTampered = false;
+  const loopback = http.createServer((req, res) => {
+    const url = req.url;
+    hits.push(url);
+    if (url === "/releases.atom") return; // 让客户端的首包超时生效。
+    if (url.endsWith("/releases.atom")) return res.end(atom);
+    if (url === "/SHA256SUMS.txt") {
+      res.statusCode = assetMissing ? 404 : 200;
+      return res.end(assetMissing ? "" : manifest);
+    }
+    if (url === `/${assetName}`) {
+      res.statusCode = 503;
+      return res.end();
+    }
+    if (url.startsWith("/first/")) return res.end(tampered);
+    if (url.startsWith("/second/")) return res.end(allTampered ? "<html>mirror error</html>" : bundle);
+    res.writeHead(404).end();
+  });
+  await new Promise((resolve) => loopback.listen(0, "127.0.0.1", resolve));
+  try {
+    const base = `http://127.0.0.1:${loopback.address().port}`;
+    const mirrors = [`${base}/first/`, `${base}/second/`];
+    const releasesUrl = `${base}/releases.atom`;
+    assert.equal(normalizeMirrorPrefix(`${base}/first`), mirrors[0]);
+    for (const invalid of ["http://example.com", "https://user:pass@mirror.test", "https://mirror.test/?x", "https://mirror.test/#"]) {
+      assert.equal(normalizeMirrorPrefix(invalid), "");
+      assert.throws(() => saveConfig(undefined, { ui: { customUpdateMirror: invalid } }), /updateMirrorInvalid/);
+    }
+    assert.deepEqual(buildCandidateUrls(releasesUrl, { mirrorMode: "direct", mirrors }).map((item) => item.source), ["direct"]);
+    assert.deepEqual(buildCandidateUrls(releasesUrl, { mirrorMode: "mirror", mirrors, customMirror: mirrors[1] }).map((item) => item.source), [mirrors[1], mirrors[0], "direct"]);
+    assert.deepEqual(buildCandidateUrls(releasesUrl, { mirrors, customMirror: mirrors[1] }).map((item) => item.source), [mirrors[1], "direct", mirrors[0]]);
+    const status = await checkForUpdates({ currentVersion, releasesUrl, mirrors });
+    assert.equal(status.viaSource, mirrors[0]);
+    assert.equal(status.assetName, "agent-deck-v2.9.1.tar.gz");
+    assert.deepEqual(hits.splice(0), ["/releases.atom", `/first/${releasesUrl}`]);
+
+    // 3. 并发调用复用状态，安装成功后逐项核对保留文件及持久备份。
+    const oldFiles = {
+      "package.json": JSON.stringify({ version: currentVersion }),
+      "src/server.mjs": "old-server", "dist/workbench.html": "old-ui", "node_modules/example/index.js": "dependency",
+      "plugin_data/config.json": "config", "plugin_data/workbench.sqlite": "sqlite", "plugin_data/snapshots/one": "snapshot",
+    };
+    writeFiles(appRoot, oldFiles);
+    saveConfig(dataDir, { ui: { updateMirrorMode: "mirror", customUpdateMirror: `${base}/first` } });
+    assert.equal(loadConfig(dataDir).ui.updateMirrorMode, "mirror");
+    assert.equal(loadConfig(dataDir).ui.customUpdateMirror, mirrors[0]);
+    const preservedConfig = fs.readFileSync(path.join(dataDir, "config.json"));
+    const phases = [];
+    const options = {
+      appRoot, dataDir, currentVersion, targetVersion, mirrors, downloadUrl: `${base}/${assetName}`,
+      checksumUrl: `${base}/SHA256SUMS.txt`, onProgress: (state) => phases.push(state),
+    };
+    const install = installUpdate(options);
+    assert.equal(getInstallState().phase, "downloading");
+    assert.equal((await installUpdate(options)).phase, "downloading");
+    const completed = await install;
+    assert.equal(completed.phase, "done");
+    assert.equal(completed.viaSource, mirrors[1]);
+    assert.equal(completed.installedVersion, targetVersion);
+    assert.equal(completed.sha256Short, sha.slice(0, 12));
+    assert.equal(completed.requiresReload, true);
+    assert.deepEqual(hits.splice(0), ["/SHA256SUMS.txt", `/${assetName}`, `/first/${options.downloadUrl}`, `/second/${options.downloadUrl}`]);
+    assert.ok(phases.some((state) => state.phase === "verifying" && state.viaSource === mirrors[0]));
+    assert.ok(phases.some((state) => state.phase === "installing"));
+    assert.ok(phases.some((state) => state.phase === "downloading" && state.receivedBytes > 0));
+    assert.equal(fs.readFileSync(path.join(appRoot, "src/server.mjs"), "utf8"), "new-server");
+    assert.ok(!fs.existsSync(path.join(appRoot, "rules/AGENTS.md")), "手动模式不得恢复规则文件");
+    assert.deepEqual(fs.readFileSync(path.join(dataDir, "config.json")), preservedConfig);
+    for (const name of ["plugin_data/workbench.sqlite", "plugin_data/snapshots/one", "node_modules/example/index.js"]) {
+      assert.equal(fs.readFileSync(path.join(appRoot, name), "utf8"), oldFiles[name]);
+    }
+    const updates = path.join(dataDir, "updates");
+    const backups = fs.readdirSync(updates);
+    assert.equal(backups.length, 1, "安装后仅保留旧文件备份");
+    assert.equal(fs.readFileSync(path.join(updates, backups[0], "src/server.mjs"), "utf8"), "old-server");
+
+    // 4. 模拟全部源被污染、旧 Release 缺资产，以及写入半途失败后的完整恢复。
+    allTampered = true;
+    assert.equal((await installUpdate(options)).error, "updateChecksumMismatch");
+    allTampered = false;
+    assetMissing = true;
+    assert.equal((await installUpdate(options)).error, "updateAssetNotAvailable");
+    assetMissing = false;
+    writeFiles(appRoot, { "dist/workbench.html": "keep-ui", "src/server.mjs": "keep-server", "rules/AGENTS.md": "keep-mode" });
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (to === path.join(appRoot, "src") && from.includes(`${path.sep}new${path.sep}`)) {
+        throw new Error("simulated disk write failure");
+      }
+      return rename(from, to);
+    };
+    try {
+      assert.equal((await installUpdate(options)).error, "updateInstallFailed");
+    } finally {
+      fs.renameSync = rename;
+    }
+    assert.equal(fs.readFileSync(path.join(appRoot, "dist/workbench.html"), "utf8"), "keep-ui");
+    assert.equal(fs.readFileSync(path.join(appRoot, "src/server.mjs"), "utf8"), "keep-server");
+    assert.equal(fs.readFileSync(path.join(appRoot, "rules/AGENTS.md"), "utf8"), "keep-mode");
+    assert.ok(!fs.readdirSync(updates).some((name) => name.startsWith("staging-")));
+
+    // 5. 镜像同时修改清单和安装包时，必须凭 GitHub 独立摘要拒绝伪造清单。
+    const official = {
+      ...options, downloadUrl: `https://github.com/BigBlueBaby/agent-deck/releases/download/v${targetVersion}/${assetName}`,
+      checksumUrl: `https://github.com/BigBlueBaby/agent-deck/releases/download/v${targetVersion}/SHA256SUMS.txt`,
+    };
+    const forged = `${createHash("sha256").update(tampered).digest("hex")}  ${assetName}\n`;
+    const originalFetch = globalThis.fetch;
+    let apiReachable = false;
+    const seen = [];
+    globalThis.fetch = async (url) => {
+      seen.push(url);
+      if ([official.downloadUrl, official.checksumUrl].includes(url)) return new Response("", { status: 503 });
+      if (url === `https://api.github.com/repos/BigBlueBaby/agent-deck/releases/tags/v${targetVersion}`) {
+        return apiReachable ? Response.json({ assets: [{ name: assetName, digest: `sha256:${sha}`, browser_download_url: official.downloadUrl }] })
+          : new Response("", { status: 503 });
+      }
+      if (url === mirrors[0] + official.checksumUrl) return new Response(forged);
+      if (url === mirrors[1] + official.checksumUrl) return new Response(manifest);
+      if (url === mirrors[0] + official.downloadUrl) return new Response(tampered);
+      if (url === mirrors[1] + official.downloadUrl) return new Response(bundle);
+      return new Response("", { status: 404 });
+    };
+    try {
+      assert.equal((await installUpdate(official)).error, "updateChecksumUnavailable");
+      assert.ok(!seen.some((url) => url.startsWith(mirrors[0])), "没有独立摘要时不能信任镜像清单");
+      apiReachable = true;
+      assert.equal((await installUpdate(official)).viaSource, mirrors[1]);
+      assert.equal(getInstallState().phase, "done");
+      assert.ok(seen.includes(mirrors[0] + official.checksumUrl) && seen.includes(mirrors[1] + official.checksumUrl));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    fs.mkdirSync(path.join(appRoot, ".git"));
+    hits.length = 0;
+    assert.equal((await installUpdate(options)).error, "updateInGitRepoBlocked");
+    assert.equal(hits.length, 0, "应在任何安装网络请求前保护源码仓库");
+  } finally {
+    loopback.closeAllConnections();
+    await new Promise((resolve) => loopback.close(resolve));
+  }
 }
 
 async function main() {
@@ -182,10 +395,12 @@ async function main() {
       "deck_open", "deck_dispatch", "deck_status", "deck_read_result", "deck_feedback", "deck_close",
       "ui_get_snapshot", "ui_get_file_diff", "ui_revert_file", "ui_cancel_task", "ui_resume_task",
       "ui_add_human_note", "ui_sync_model_policy", "ui_set_quota_mode", "ui_detect_environment",
-      "ui_save_config", "ui_test_provider", "ui_check_update",
+      "ui_save_config", "ui_test_provider", "ui_check_update", "ui_install_update",
     ]) {
       assert.ok(names.includes(req), `缺少必需工具：${req}`);
     }
+    assert.equal(tools.length, 19);
+    assert.deepEqual(tools.find((tool) => tool.name === "ui_install_update")._meta?.ui?.visibility, ["app"]);
 
     const htmlRes = await client.readResource({ uri: "ui://agent-deck/app.html" });
     assert.equal(htmlRes.contents[0].mimeType, "text/html;profile=mcp-app");
@@ -195,6 +410,7 @@ async function main() {
     assert.ok(!openRes.isError);
     assert.ok(!JSON.stringify(openRes).includes(secretVal), "deck_open 绝不可泄露自定义网关明文 API Key");
     assert.ok(!JSON.stringify(openRes).includes("baseline"), "deck_open 绝不可包含 baseline");
+    assert.equal(openRes.structuredContent.updateInstall.phase, "idle");
 
     const modeRes = await client.callTool({ name: "ui_set_quota_mode", arguments: { mode: "free_only" } });
     assert.ok(!modeRes.isError);
@@ -235,7 +451,6 @@ async function main() {
     assert.equal(qSample.secondary.expired, false);
 
     // 5c. 验证实时配额接口优先查询与 forceLive 立即更新（使用本地回环模拟服务，绝不依赖外网）
-    const http = await import("node:http");
     let liveHits = 0;
     const mockUsageServer = http.createServer((req, res) => {
       liveHits += 1;
@@ -267,7 +482,6 @@ async function main() {
     }
 
     // 5d. 验证动态版本号比较与 GitHub Releases 自动/手动更新检查
-    const { compareVersions, checkForUpdates, getCachedUpdateStatus, readPackageVersion } = await import("../src/core/updater.mjs");
     assert.equal(compareVersions("v2.1.0", "2.0.0"), 1);
     assert.equal(compareVersions("2.1.0", "2.1.0"), 0);
     assert.equal(compareVersions("2.1.0-beta.1", "2.1.0"), -1);
@@ -367,8 +581,8 @@ async function main() {
           return new Response(JSON.stringify({ tag_name: "v2.9.2", body: "API 回退" }), { headers: { "Content-Type": "application/json" } });
         };
         const [older, newer] = await Promise.all([
-          checkForUpdates({ currentVersion: "2.1.0", force: true, releasesUrl: atomUrl }),
-          checkForUpdates({ currentVersion: "3.0.0", force: true, releasesUrl: atomUrl }),
+          checkForUpdates({ currentVersion: "2.1.0", force: true, releasesUrl: atomUrl, mirrorMode: "direct" }),
+          checkForUpdates({ currentVersion: "3.0.0", force: true, releasesUrl: atomUrl, mirrorMode: "direct" }),
         ]);
         assert.equal(older.latestVersion, "2.9.2");
         assert.equal(older.hasUpdate, true);
@@ -384,7 +598,7 @@ async function main() {
         requests.push({ url, headers: options.headers });
         return new Response("", { status: 429 });
       };
-      const limited = await checkForUpdates({ currentVersion: "2.1.0", force: true, releasesUrl: atomUrl });
+      const limited = await checkForUpdates({ currentVersion: "2.1.0", force: true, releasesUrl: atomUrl, mirrorMode: "direct" });
       assert.equal(limited.error, "updateCheckRateLimited");
       assert.equal(limited.latestVersion, "2.9.2", "失败保留最后成功结果");
       assert.equal(requests[1].headers.Authorization, "Bearer test-only-gh-token");
@@ -402,7 +616,8 @@ async function main() {
       restoreEnv("GH_TOKEN", savedGhToken);
     }
 
-    console.log("[PASS 5/5] MCP Stdio 握手、18 个工具、脱敏隔离、实时配额与更新检测验收通过");
+    await testSelfUpdate(tmpBase, atom);
+    console.log("[PASS 5/5] MCP Stdio 握手、19 个工具、脱敏隔离、实时配额与安全自更新验收通过");
     await client.close();
     client = null;
   } finally {

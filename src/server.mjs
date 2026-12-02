@@ -14,7 +14,7 @@ import { DeckDb, nowIso } from "./core/db.mjs";
 import { revertSingleFileChange } from "./core/git_snapshot.mjs";
 import { resolveModelPolicy, syncModelPolicy, triggerBackgroundPolicyRefreshIfStale } from "./core/model_policy.mjs";
 import { getLatestCodexQuota, readAntigravityTaskTelemetry, readAntigravityWindowStats, readCodexThreadTelemetry } from "./core/telemetry.mjs";
-import { checkForUpdates, getCachedUpdateStatus, readPackageVersion } from "./core/updater.mjs";
+import { checkForUpdates, getCachedUpdateStatus, getInstallState, installUpdate, readPackageVersion } from "./core/updater.mjs";
 import { listGuardrailPresets } from "./guardrails/presets.mjs";
 import { resolveCodexHome } from "./providers/codex_plus.mjs";
 import { detectAllProviders, testOpenAICompatProvider } from "./providers/openai_compat.mjs";
@@ -46,6 +46,7 @@ const configPatch = z.object({
     locale: z.enum(["zh-CN", "en"]).optional(), sidebarWidth: z.number().finite().optional(),
     sidebarCollapsed: z.boolean().optional(), quotaDisplayMode: z.enum(["remaining", "used"]).optional(),
     autoCheckUpdates: z.boolean().optional(), dismissedUpdateVersion: z.string().max(40).optional(),
+    updateMirrorMode: z.enum(["auto", "direct", "mirror"]).optional(), customUpdateMirror: z.string().max(512).optional(),
     pollRunningMs: z.number().int().positive().optional(), pollIdleMs: z.number().int().positive().optional(),
   }).strict().optional(),
   routing: z.object({
@@ -267,6 +268,7 @@ export function createDeckServer({ dataDir }) {
       generatedAt: nowIso(),
       appVersion: APP_VERSION,
       updateStatus: getCachedUpdateStatus(APP_VERSION),
+      updateInstall: getInstallState(),
       selectedTaskId: selected?.id ?? "",
       tasks: tasks.map(taskCard), selectedTask: selected ?? null,
       selectedTaskMetrics: selected ? {
@@ -439,12 +441,36 @@ export function createDeckServer({ dataDir }) {
         : baseUrl === saved?.baseUrl ? saved?.apiKey : "";
       return testOpenAICompatProvider({ baseUrl, apiKey });
     }, appRead);
+  /** 启动检查、手动检查与安装共用设置中的下载通道。 */
+  function updateOptions(config = getConfig()) {
+    return { currentVersion: APP_VERSION, mirrorMode: config.ui.updateMirrorMode, customMirror: config.ui.customUpdateMirror };
+  }
+
   register("ui_check_update", "检查 GitHub Releases 最新版本并返回更新日志", {
     taskId: taskSelection.taskId, force: z.boolean().optional(),
   }, async ({ taskId, force = true }) => {
-    const updateStatus = await checkForUpdates({ currentVersion: APP_VERSION, force });
+    const updateStatus = await checkForUpdates({ ...updateOptions(), force });
     return { ...await snapshot({ taskId }), updateStatus };
   }, appRead);
+  register("ui_install_update", "下载并校验更新包，安全替换本机 AgentDeck 插件", {
+    taskId: taskSelection.taskId, targetVersion: z.string().max(128).optional(),
+  }, async ({ taskId, targetVersion }) => {
+    // 1. 从服务端缓存或实时检查获取官方资产地址，界面只提交用户确认的版本。
+    const options = updateOptions();
+    let status = getCachedUpdateStatus(APP_VERSION);
+    if (!status.latestVersion) status = await checkForUpdates(options);
+    if (targetVersion && targetVersion !== status.latestVersion) throw new Error("updateTargetChanged");
+
+    // 2. 安装独立推进，快照轮询可读取同一个任务的进度和最终结果。
+    const current = getInstallState();
+    if (!current.requiresReload) {
+      void installUpdate({
+        ...options, appRoot: APP_ROOT, dataDir, targetVersion: status.latestVersion,
+        downloadUrl: status.downloadUrl, checksumUrl: status.checksumUrl,
+      });
+    }
+    return snapshot({ taskId });
+  }, app);
 
   // 3. 注册 UI 资源和延迟维护，MCP 握手无需等待历史日志或网络（UI HTML 允许 2 MiB，工具调用严格限制 200 KB）。
   registerAppResource(server, "AgentDeck", APP_URI, {
@@ -462,7 +488,7 @@ export function createDeckServer({ dataDir }) {
       process.stderr.write("AgentDeck 后台模型策略同步失败\n");
     });
     if (cfg.ui?.autoCheckUpdates !== false) {
-      void checkForUpdates({ currentVersion: APP_VERSION }).catch(() => {});
+      void checkForUpdates(updateOptions(cfg)).catch(() => {});
     }
   };
   const startup = setTimeout(() => {

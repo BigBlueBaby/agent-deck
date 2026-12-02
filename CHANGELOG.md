@@ -4,6 +4,36 @@
 
 ---
 
+## [v2.3.0] - 2026-12-02
+
+### 中文更新说明
+
+#### ✨ 新增功能
+- **插件内一键安全自更新（参考 Magpie 体验 + 多镜像智能容灾 + 严格 SHA-256 校验）**：
+  - 发现新版本后，点击更新弹框主按钮 **「立即升级到 vX.Y.Z」** 即可直接在插件内自动完成下载、校验、解压与无损替换，无需手动克隆或敲命令；
+  - **智能多镜像加速切换**：支持 `智能切换（推荐）` / `仅直连 GitHub` / `优先加速镜像` 三档通道及自定义镜像前缀；直连 GitHub 超时或失败时自动切换到内置高速免费镜像池（`gh-proxy.com` / `edgeone.gh-proxy.org` / `hk.gh-proxy.org` / `gh-proxy.org` / `cdn.gh-proxy.org`），Atom 更新检查也同样支持自动镜像容灾；
+  - **端到端防篡改与原子回滚**：每个 Release 附带纯 Node 打包的预构建增量包 `agent-deck-vX.Y.Z.tar.gz` 与 `SHA256SUMS.txt`；无论从直连还是镜像下载，均用 `SHA-256` 严格校验，哈希不匹配立即拒收并切换下一源；安装前自动备份旧文件、失败自动回滚，100% 保留 `plugin_data` 个人配置、SQLite 工单历史、`node_modules` 及用户手动规则选择，并对 `.git` 源码仓库开启防误覆盖保护。
+- **新增零外部依赖发版打包引擎**：新增 `src/core/tar_bundle.mjs`（纯 Node POSIX USTAR 打包/安全解压，严格防御路径穿越与符号链接）与 `npm run pack:release`。
+
+#### 🔧 修复
+- **修复更新弹框内「复制一键升级指令」剪贴板为空的 Bug**：解决原生模态 `<dialog>` 打开后 `document.body` 处于 `inert` 状态导致降级 `<textarea>` 无法选中的问题（挂载到当前活动 `dialog[open]` top-layer 内），并在极端受限宿主下提供可一键全选的只读命令框兜底。
+
+---
+
+### English Release Notes
+
+#### ✨ Added
+- **1-Click In-Plugin Self-Upgrade (Multi-Mirror Failover + Strict SHA-256 Verification)**:
+  - Upgrade directly inside the AgentDeck update modal with **Upgrade to vX.Y.Z** — zero manual git cloning or shell commands required;
+  - **Smart Multi-Mirror Acceleration**: Supports `Auto (Direct → Mirrors)`, `Direct GitHub Only`, `Mirrors First`, and custom mirror prefixes; automatically fails over to fast public GitHub release mirrors when direct access stalls or fails (for both release checks and bundle downloads);
+  - **Tamper-Proof & Atomic Rollback**: Every release ships a prebuilt `agent-deck-vX.Y.Z.tar.gz` + `SHA256SUMS.txt`. Downloads from any source are strictly verified with `SHA-256` (mismatched/tampered payloads are rejected immediately and retried via the next mirror), backed up before swapping with automatic rollback on I/O failure, while 100% preserving `plugin_data`, SQLite history, `node_modules`, and user manual-rule preferences (plus `.git` dev-repo protection).
+- **Zero-Dependency Tarball Packager**: Added pure-Node `src/core/tar_bundle.mjs` (path-traversal & symlink safe) and `npm run pack:release`.
+
+#### 🔧 Fixed
+- **Fixed empty clipboard when clicking "Copy Upgrade Prompt" inside the Update Modal**: Appends the fallback `<textarea>` inside the active top-layer `dialog[open]` instead of inert `document.body`, plus an inline auto-selected fallback box if the host blocks clipboard writes completely.
+
+---
+
 ## [v2.2.0] - 2026-12-02
 
 ### 中文更新说明

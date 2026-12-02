@@ -11,16 +11,72 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { setImmediate as yieldToIO } from "node:timers/promises";
+import { extractTarGz } from "./tar_bundle.mjs";
 
 const DEFAULT_RELEASES_URL = "https://github.com/BigBlueBaby/agent-deck/releases.atom";
-const FALLBACK_RELEASES_URL = "https://api.github.com/repos/BigBlueBaby/agent-deck/releases/latest";
+const RELEASES_API = "https://api.github.com/repos/BigBlueBaby/agent-deck/releases";
+const FALLBACK_RELEASES_URL = `${RELEASES_API}/latest`;
 const DEFAULT_RELEASE_PAGE = "https://github.com/BigBlueBaby/agent-deck/releases";
 const UPDATE_TTL_MS = 6 * 3_600_000;
-const FETCH_TIMEOUT_MS = 5_000;
 const MAX_NOTES_CHARS = 8_000;
+const MAX_BUNDLE_BYTES = 25 * 1024 * 1024;
+const VERSION_PATTERN = /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/i;
+const RELEASE_ENTRIES = new Set([
+  "plugin.json", "mcp_config.json", "package.json", "LICENSE", "README.md", "README.zh-CN.md", "CHANGELOG.md",
+  "assets", "rules", "skills", "src", "dist", "scripts",
+]);
+const RELEASE_ENTRIES_FOLDED = new Set([...RELEASE_ENTRIES].map((entry) => entry.toLowerCase()));
+const PROTECTED_ENTRIES = new Set([".git", ".data", "node_modules", "plugin_data", "test-screenshots"]);
+
+export const DEFAULT_MIRRORS = Object.freeze([
+  "https://gh-proxy.com/", "https://edgeone.gh-proxy.org/", "https://hk.gh-proxy.org/",
+  "https://gh-proxy.org/", "https://cdn.gh-proxy.org/",
+]);
+const GITHUB_ASSET_ORIGINS = new Set([
+  "https://release-assets.githubusercontent.com", "https://objects.githubusercontent.com",
+  "https://github-releases.githubusercontent.com",
+]);
+const MIRROR_ORIGINS = new Set(DEFAULT_MIRRORS.map((prefix) => new URL(prefix).origin));
 
 const cache = new Map();
 const inFlight = new Map();
+let installState = { phase: "idle" };
+let installing;
+
+/** 镜像前缀允许 HTTPS 和回环测试 HTTP，拒绝凭据、查询、片段和反斜杠。 */
+export function normalizeMirrorPrefix(raw) {
+  const input = typeof raw === "string" ? raw.trim() : "";
+  if (input.length > 512 || !/^https?:\/\/[^/]/i.test(input) || /[\\?#\s\x00-\x1f\x7f]/.test(input)
+      || input.split("/")[2].includes("@")) return "";
+  try {
+    const url = new URL(input);
+    if (url.protocol === "http:" && !["127.0.0.1", "localhost"].includes(url.hostname)) return "";
+    const prefix = url.href.endsWith("/") ? url.href : `${url.href}/`;
+    return prefix.length <= 512 ? prefix : "";
+  } catch {
+    return "";
+  }
+}
+
+/** 按用户设置排列来源，去除重复前缀并保留每个候选实际使用的通道。 */
+export function buildCandidateUrls(targetUrl, { mirrorMode = "auto", customMirror = "", mirrors = DEFAULT_MIRRORS } = {}) {
+  const direct = { source: "direct", url: targetUrl };
+  if (mirrorMode === "direct") return [direct];
+  const custom = normalizeMirrorPrefix(customMirror);
+  const proxy = (source) => ({ source, url: `${source}${targetUrl}` });
+  const defaults = [...new Set(mirrors.map(normalizeMirrorPrefix).filter((prefix) => prefix && prefix !== custom))].map(proxy);
+  const preferred = custom ? [proxy(custom)] : [];
+  return mirrorMode === "mirror" ? [...preferred, ...defaults, direct] : [...preferred, direct, ...defaults];
+}
+
+/** 从 Release tag 生成固定官方仓库的资产地址，避免镜像元数据改写下载锚点。 */
+function releaseAssets(version, tag = `v${version}`) {
+  const assetName = `agent-deck-v${version}.tar.gz`;
+  const base = `${DEFAULT_RELEASE_PAGE}/download/${encodeURIComponent(tag)}`;
+  return { assetName, downloadUrl: `${base}/${encodeURIComponent(assetName)}`, checksumUrl: `${base}/SHA256SUMS.txt` };
+}
 
 /** 解码 XML 和常见 HTML 实体，不执行发布说明中的任何标记。 */
 function decodeEntities(text) {
@@ -52,32 +108,81 @@ function parseAtom(xml) {
   if (!entry) throw new Error("updateCheckFailed");
   const content = (name) => entry.match(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)<\\/${name}>`, "i"))?.[1] ?? "";
   const text = (name) => decodeEntities(content(name).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1"));
-  const links = [...entry.matchAll(/<link\b([^>]*)\/?\s*>/gi)].map((match) =>
-    Object.fromEntries([...match[1].matchAll(/([\w:-]+)\s*=\s*(["'])([\s\S]*?)\2/g)].map((attr) => [attr[1], decodeEntities(attr[3])])));
-  const alternate = links.find((link) => link.rel === "alternate" && link.href) ?? links.find((link) => !link.rel && link.href);
-  const tag = links.map((link) => link.href || "").find((href) => href.includes("/releases/tag/"))?.split("/releases/tag/")[1]?.split(/[?#]/)[0]
-    ?? text("id").match(/(?:\/releases\/tag\/|\/|:)v?(\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?)$/)?.[1];
-  let version;
-  try { version = decodeURIComponent(tag || "").replace(/^v/i, ""); } catch { throw new Error("updateCheckFailed"); }
+  const links = [...entry.matchAll(/<link\b[^>]*\bhref\s*=\s*(["'])([\s\S]*?)\1/gi)].map((match) => decodeEntities(match[2]));
+  const tag = links.find((href) => href.includes("/releases/tag/"))?.split("/releases/tag/")[1]?.split(/[?#]/)[0]
+    ?? text("id").match(/(?:\/releases\/tag\/|\/|:)(v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?)$/)?.[1];
+  const rawTag = decodeURIComponent(tag || "");
   const rawContent = content("content");
   const html = rawContent.includes("<![CDATA[") ? rawContent.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1") : decodeEntities(rawContent);
-  return { tag_name: version, name: text("title").replace(/<[^>]*>/g, ""), published_at: text("updated"), html_url: alternate?.href, body: readableNotes(html) };
+  return { tag_name: rawTag, name: text("title").replace(/<[^>]*>/g, ""), published_at: text("updated"), body: readableNotes(html) };
 }
 
-/** 自动识别 XML/JSON；Token 仅发给固定 GitHub API，不透传给 Atom 或自定义地址。 */
-async function requestRelease(url, currentVersion) {
+/** 仅官方 GitHub API 请求可携带令牌，API 响应禁止重定向。 */
+function githubApiHeaders(currentVersion, authenticated) {
   const headers = { Accept: "application/atom+xml, application/vnd.github+json, application/json", "User-Agent": `AgentDeck/${currentVersion || "2.0.0"}` };
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
-  if (url === FALLBACK_RELEASES_URL && token) headers.Authorization = `Bearer ${token}`;
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), redirect: "error" });
-  if (!response.ok) {
-    await response.body?.cancel?.();
-    throw new Error([403, 429].includes(response.status) ? "updateCheckRateLimited" : "updateCheckFailed");
+  if (authenticated && token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
+/** 资产重定向限于同源、内置镜像或 GitHub 官方资产域名；阻止凭据和降级跳转。 */
+function redirectAllowed(previous, next, source) {
+  if (next.username || next.password || next.hash) return false;
+  if (previous.origin === next.origin) return true;
+  if (source !== "direct") return next.origin === "https://github.com" || GITHUB_ASSET_ORIGINS.has(next.origin) || MIRROR_ORIGINS.has(next.origin);
+  return previous.origin === "https://github.com" && GITHUB_ASSET_ORIGINS.has(next.origin);
+}
+
+/** 分别限制响应头与正文等待时间，流式限制正文大小；最多跟随四次资产跳转。 */
+async function requestBytes({ source, url }, { headers, maxBytes, redirects = false, onChunk } = {}) {
+  const controller = new AbortController();
+  let timer = setTimeout(() => controller.abort(), source === "direct" ? 4500 : 6000);
+  let reader;
+  try {
+    let response;
+    for (let hop = 0; ; hop++) {
+      response = await fetch(url, { headers, signal: controller.signal, redirect: redirects ? "manual" : "error" });
+      const location = response.headers.get("location");
+      if (!redirects || ![301, 302, 303, 307, 308].includes(response.status) || !location) break;
+      await response.body?.cancel();
+      const next = new URL(location, url);
+      if (hop === 4 || !redirectAllowed(new URL(url), next, source)) throw new Error("updateDownloadFailed");
+      url = next.href;
+    }
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      throw Object.assign(new Error("Update HTTP error"), { status: response.status });
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), 10_000);
+    const totalBytes = Number(response.headers.get("content-length")) || 0;
+    if (totalBytes > maxBytes) throw new Error("updateDownloadTooLarge");
+    reader = response.body?.getReader();
+    const chunks = [];
+    let received = 0;
+    while (reader) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > maxBytes) throw new Error("updateDownloadTooLarge");
+      chunks.push(value);
+      onChunk?.(value, received, response.headers.has("content-encoding") ? 0 : totalBytes);
+    }
+    return Buffer.concat(chunks, received);
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+    reader?.releaseLock();
   }
-  const body = (await response.text()).replace(/^\uFEFF/, "").trim();
-  const isXml = body.startsWith("<") || !body.startsWith("{") && /(?:atom|xml)/i.test(response.headers.get("content-type") || "");
-  const data = isXml ? parseAtom(body) : JSON.parse(body);
-  if (!/^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/i.test(data?.tag_name || "")) throw new Error("updateCheckFailed");
+}
+
+/** 识别 Atom 和 JSON，代理的错误页面与无效版本交由下一个来源处理。 */
+async function requestRelease(candidate, currentVersion) {
+  const headers = githubApiHeaders(currentVersion, candidate.url === FALLBACK_RELEASES_URL);
+  const buffer = await requestBytes(candidate, { headers, maxBytes: 2 * 1024 * 1024, redirects: candidate.source !== "direct" });
+  const body = buffer.toString("utf8").trim();
+  const data = body.startsWith("<") ? parseAtom(body) : JSON.parse(body);
+  if (!VERSION_PATTERN.test(data?.tag_name || "")) throw new Error("updateCheckFailed");
   return data;
 }
 
@@ -120,6 +225,10 @@ function emptyStatus(currentVersion, error = "") {
     releaseNotes: "",
     publishedAt: "",
     releaseUrl: DEFAULT_RELEASE_PAGE,
+    assetName: "",
+    downloadUrl: "",
+    checksumUrl: "",
+    viaSource: "",
     checkedAt: "",
     error,
   };
@@ -142,56 +251,316 @@ export async function checkForUpdates({
   currentVersion,
   force = false,
   releasesUrl = process.env.AGENT_DECK_RELEASES_URL || DEFAULT_RELEASES_URL,
+  mirrorMode,
+  customMirror,
+  mirrors = releasesUrl === DEFAULT_RELEASES_URL ? DEFAULT_MIRRORS : [],
 } = {}) {
   const now = Date.now();
   const cached = cache.get(releasesUrl);
   if (!force && cached && now < cached.expiresAt) {
     return getCachedUpdateStatus(currentVersion, releasesUrl);
   }
-  if (inFlight.has(releasesUrl)) {
-    const value = await inFlight.get(releasesUrl);
+  const candidates = buildCandidateUrls(releasesUrl, { mirrorMode, customMirror, mirrors });
+  if (releasesUrl === DEFAULT_RELEASES_URL) candidates.push({ source: "direct", url: FALLBACK_RELEASES_URL });
+  const flightKey = JSON.stringify(candidates);
+  if (inFlight.has(flightKey)) {
+    const value = await inFlight.get(flightKey);
     return { ...value, currentVersion, hasUpdate: Boolean(value.latestVersion && compareVersions(value.latestVersion, currentVersion) > 0) };
   }
 
   const promise = (async () => {
     const checkedAt = new Date().toISOString();
-    try {
-      let data;
+    let rateLimited = false;
+    for (const candidate of candidates) {
       try {
-        data = await requestRelease(releasesUrl, currentVersion);
+        const data = await requestRelease(candidate, currentVersion);
+        const latestVersion = data.tag_name.replace(/^v/i, "");
+        const value = {
+          currentVersion,
+          latestVersion,
+          hasUpdate: compareVersions(latestVersion, currentVersion) > 0,
+          releaseName: String(data.name || `AgentDeck v${latestVersion}`).slice(0, 200),
+          releaseNotes: String(data.body || "").slice(0, MAX_NOTES_CHARS),
+          publishedAt: String(data.published_at || ""),
+          releaseUrl: `${DEFAULT_RELEASE_PAGE}/tag/${encodeURIComponent(data.tag_name)}`,
+          ...releaseAssets(latestVersion, data.tag_name),
+          viaSource: candidate.source,
+          checkedAt,
+          error: "",
+        };
+        cache.set(releasesUrl, { value, expiresAt: Date.now() + UPDATE_TTL_MS });
+        return value;
       } catch (error) {
-        if (releasesUrl !== DEFAULT_RELEASES_URL) throw error;
-        data = await requestRelease(FALLBACK_RELEASES_URL, currentVersion);
+        rateLimited ||= [403, 429].includes(error.status);
       }
-      const latestVersion = String(data?.tag_name || "").trim().replace(/^v/i, "");
-      const hasUpdate = Boolean(latestVersion && compareVersions(latestVersion, currentVersion) > 0);
-      const value = {
-        currentVersion,
-        latestVersion,
-        hasUpdate,
-        releaseName: String(data?.name || (latestVersion ? `AgentDeck v${latestVersion}` : "")).slice(0, 200),
-        releaseNotes: String(data?.body || "").slice(0, MAX_NOTES_CHARS),
-        publishedAt: String(data?.published_at || ""),
-        releaseUrl: typeof data?.html_url === "string" && /^https?:\/\//i.test(data.html_url)
-          ? data.html_url
-          : DEFAULT_RELEASE_PAGE,
-        checkedAt,
-        error: "",
-      };
-      cache.set(releasesUrl, { value, expiresAt: Date.now() + UPDATE_TTL_MS });
-      return value;
-    } catch (error) {
-      return {
-        ...getCachedUpdateStatus(currentVersion, releasesUrl),
-        currentVersion,
-        checkedAt,
-        error: error.message === "updateCheckRateLimited" ? "updateCheckRateLimited" : "updateCheckFailed",
-      };
-    } finally {
-      if (inFlight.get(releasesUrl) === promise) inFlight.delete(releasesUrl);
     }
+    return {
+      ...getCachedUpdateStatus(currentVersion, releasesUrl), checkedAt,
+      error: rateLimited ? "updateCheckRateLimited" : "updateCheckFailed",
+    };
   })();
 
-  inFlight.set(releasesUrl, promise);
-  return promise;
+  inFlight.set(flightKey, promise);
+  try {
+    return await promise;
+  } finally {
+    inFlight.delete(flightKey);
+  }
+}
+
+/** 从标准 SHA256SUMS 清单读取唯一与目标资产同名的记录。 */
+function manifestDigest(bytes, assetName) {
+  const hashes = bytes.toString("utf8").trim().split(/\r?\n/).flatMap((line) => {
+    const match = /^([a-f\d]{64}) [ *](.+)$/i.exec(line);
+    return match?.[2] === assetName ? [Buffer.from(match[1], "hex")] : [];
+  });
+  if (hashes.length !== 1) throw new Error("updateAssetNotAvailable");
+  return hashes[0];
+}
+
+/** 直接读取 GitHub 的已上传资产摘要，给镜像返回的校验清单提供独立信任来源。 */
+async function officialAssetDigest(downloadUrl, assetName, version) {
+  const url = new URL(downloadUrl);
+  const tag = decodeURIComponent(url.pathname.split("/").at(-2) || "");
+  if (downloadUrl !== releaseAssets(version, tag).downloadUrl || tag.replace(/^v/i, "") !== version) return null;
+  const apiUrl = `${RELEASES_API}/tags/${encodeURIComponent(tag)}`;
+  try {
+    const bytes = await requestBytes({ source: "direct", url: apiUrl }, {
+      headers: githubApiHeaders(version, true), maxBytes: 2 * 1024 * 1024,
+    });
+    const assets = JSON.parse(bytes.toString("utf8")).assets;
+    const asset = assets?.find((item) => item.name === assetName && item.browser_download_url === downloadUrl);
+    const match = /^sha256:([a-f\d]{64})$/i.exec(asset?.digest || "");
+    return match ? Buffer.from(match[1], "hex") : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 优先直连取得预期摘要，切换镜像时要求其清单与 GitHub API 独立返回的摘要一致。 */
+async function expectedDigest(downloadUrl, checksumUrl, assetName, version, options) {
+  const candidates = buildCandidateUrls(checksumUrl, options);
+  const direct = candidates.find(({ source }) => source === "direct");
+  const read = async (candidate) => manifestDigest(
+    await requestBytes(candidate, { maxBytes: 64 * 1024, redirects: true }), assetName,
+  );
+  let assetMissing = false;
+  try {
+    return await read(direct);
+  } catch (error) {
+    assetMissing = error.status === 404 || error.message === "updateAssetNotAvailable";
+  }
+  if (candidates.length > 1) {
+    const trusted = await officialAssetDigest(downloadUrl, assetName, version);
+    if (trusted) {
+      for (const candidate of candidates.filter(({ source }) => source !== "direct")) {
+        try {
+          const digest = await read(candidate);
+          if (timingSafeEqual(trusted, digest)) return digest;
+        } catch {
+          // 单个镜像缺少清单或网络失败，继续尝试下一候选。
+        }
+      }
+    }
+  }
+  throw new Error(assetMissing ? "updateAssetNotAvailable" : "updateChecksumUnavailable");
+}
+
+/** 每个候选独立计算 SHA-256，下载进度以该候选实际收到的字节数为准。 */
+async function downloadVerified(downloadUrl, digest, options, report) {
+  let lastError = "updateAssetNotAvailable";
+  let integrityFailed = false;
+  for (const candidate of buildCandidateUrls(downloadUrl, options)) {
+    const viaSource = candidate.source;
+    report({ phase: "downloading", viaSource, receivedBytes: 0, totalBytes: 0 });
+    const hash = createHash("sha256");
+    try {
+      const bytes = await requestBytes(candidate, {
+        maxBytes: MAX_BUNDLE_BYTES,
+        redirects: true,
+        onChunk(chunk, receivedBytes, totalBytes) {
+          hash.update(chunk);
+          report({ receivedBytes, totalBytes });
+        },
+      });
+      report({ phase: "verifying" });
+      await yieldToIO();
+      const actual = hash.digest();
+      if (bytes[0] !== 0x1f || bytes[1] !== 0x8b || !timingSafeEqual(actual, digest)) {
+        integrityFailed = true;
+        continue;
+      }
+      return { bytes, viaSource, sha256Short: actual.toString("hex").slice(0, 12) };
+    } catch (error) {
+      if (error.status !== 404) {
+        lastError = error.message === "updateDownloadTooLarge" ? error.message : "updateDownloadFailed";
+      }
+    }
+  }
+  throw new Error(integrityFailed ? "updateChecksumMismatch" : lastError);
+}
+
+/** 校验应用的必需文件与发版版本，拦截不属于安装包的顶层条目和保留目录。 */
+function validateStaging(staging, version) {
+  for (const entry of fs.readdirSync(staging)) {
+    if (!RELEASE_ENTRIES.has(entry)) throw new Error("updateInvalidBundle");
+  }
+  for (const entry of fs.readdirSync(staging, { recursive: true })) {
+    if (entry.split(/[\\/]/).some((part) => PROTECTED_ENTRIES.has(part.toLowerCase()))) throw new Error("updateInvalidBundle");
+  }
+  for (const entry of ["plugin.json", "package.json", "src/server.mjs", "dist/workbench.html"]) {
+    if (!fs.lstatSync(path.join(staging, entry), { throwIfNoEntry: false })?.isFile()) throw new Error("updateInvalidBundle");
+  }
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(staging, "package.json"), "utf8"));
+    const plugin = JSON.parse(fs.readFileSync(path.join(staging, "plugin.json"), "utf8"));
+    if (manifest.version === version && plugin && typeof plugin === "object" && !Array.isArray(plugin)) return;
+  } catch {
+    // 统一报告安装包无效，避免向界面回显归档内容。
+  }
+  throw new Error("updateInvalidBundle");
+}
+
+/** 判断数据路径与插件替换范围是否重叠，包含指向其他磁盘或目录的链接入口。 */
+function updatesOverlap(root, updates) {
+  const relative = path.relative(root, updates);
+  const top = relative.split(path.sep)[0].toLowerCase();
+  const appFromUpdates = path.relative(updates, root);
+  return !relative
+    || (!path.isAbsolute(relative) && RELEASE_ENTRIES_FOLDED.has(top))
+    || (!path.isAbsolute(appFromUpdates) && appFromUpdates.split(path.sep)[0] !== "..");
+}
+
+/** 确保更新工作目录位于业务数据根且不与将覆盖的插件目录重叠。 */
+function prepareUpdatesDir(appRoot, root, dataDir) {
+  const dataRoot = fs.realpathSync(dataDir);
+  const updates = path.join(dataRoot, "updates");
+  const configured = path.resolve(dataDir, "updates");
+  if (updatesOverlap(root, updates) || updatesOverlap(appRoot, configured) || updatesOverlap(root, configured)) {
+    throw new Error("updateInstallFailed");
+  }
+  if (!fs.lstatSync(updates, { throwIfNoEntry: false })) fs.mkdirSync(updates);
+  if (!fs.lstatSync(updates).isDirectory()) throw new Error("updateInstallFailed");
+  return updates;
+}
+
+/** 同盘暂存新旧条目，用重命名发布；I/O 失败时逆序撤回，保留持久备份。 */
+async function replaceRelease(root, staging, backup, report, checkGit) {
+  const swap = fs.mkdtempSync(path.join(root, ".agent-deck-update-"));
+  let preserveSwap = false;
+  const entries = fs.readdirSync(staging).map((name) => ({
+    live: path.join(root, name), staged: path.join(staging, name), incoming: path.join(swap, "new", name),
+    original: path.join(swap, "old", name), saved: path.join(backup, name), moved: false, published: false,
+  }));
+  const copy = (from, to) => fs.promises.cp(from, to, { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true });
+  try {
+    // 1. 完整准备持久备份与同盘临时文件，期间不改变现有插件文件。
+    fs.mkdirSync(backup);
+    fs.mkdirSync(path.join(swap, "new"));
+    fs.mkdirSync(path.join(swap, "old"));
+    for (const item of entries) {
+      await copy(item.staged, item.incoming);
+      if (fs.lstatSync(item.live, { throwIfNoEntry: false })) await copy(item.live, item.saved);
+    }
+
+    // 2. 逐项替换。同盘移动保留原件，即使数据目录位于另一块盘也能撤回。
+    checkGit(root);
+    for (const item of entries) {
+      if (fs.lstatSync(item.saved, { throwIfNoEntry: false })) {
+        fs.renameSync(item.live, item.original);
+        item.moved = true;
+      }
+      fs.renameSync(item.incoming, item.live);
+      item.published = true;
+    }
+  } catch (error) {
+    // 3. 所有已改动条目均尝试还原，恢复受阻时保留现场与备份。
+    for (const item of entries.reverse()) {
+      try {
+        if (item.published) fs.renameSync(item.live, item.incoming);
+        if (item.moved) fs.renameSync(item.original, item.live);
+      } catch {
+        preserveSwap = true;
+      }
+    }
+    if (error.message === "updateInGitRepoBlocked") throw error;
+    throw new Error(preserveSwap ? "updateRollbackFailed" : "updateInstallFailed", { cause: error });
+  } finally {
+    if (!preserveSwap) {
+      try { fs.rmSync(swap, { recursive: true, force: true, maxRetries: 2 }); }
+      catch { report({ cleanupWarning: "updateCleanupFailed" }); }
+    }
+  }
+}
+
+/** 返回独立快照，前端轮询可读取当前下载、校验或安装结果。 */
+export function getInstallState() {
+  return { ...installState };
+}
+
+/** 下载、校验并替换本机插件。重复请求返回正在运行的任务状态。 */
+export function installUpdate(options) {
+  if (installing) return Promise.resolve(getInstallState());
+  const { appRoot, dataDir, currentVersion, targetVersion, downloadUrl, checksumUrl, allowInGitRepo = false, onProgress } = options;
+  installState = { phase: "downloading", targetVersion, receivedBytes: 0, totalBytes: 0 };
+  const report = (patch) => {
+    installState = { ...installState, ...patch };
+    try { onProgress?.(getInstallState()); } catch { /* 进度订阅方异常不影响文件事务。 */ }
+  };
+  const gitGuard = (root) => {
+    if (!allowInGitRepo && fs.lstatSync(path.join(root, ".git"), { throwIfNoEntry: false })) {
+      throw new Error("updateInGitRepoBlocked");
+    }
+  };
+
+  // 1. 在开始下载前占用单飞锁，执行版本和源码保护检查。
+  installing = Promise.resolve().then(async () => {
+    let staging;
+    let stageOwned = false;
+    try {
+      const root = fs.realpathSync(appRoot);
+      gitGuard(root);
+      if (typeof targetVersion !== "string" || !VERSION_PATTERN.test(currentVersion || "") || !VERSION_PATTERN.test(targetVersion)
+          || /^v/i.test(targetVersion) || compareVersions(targetVersion, currentVersion) <= 0) {
+        throw new Error("updateNoTarget");
+      }
+      if (!downloadUrl || !checksumUrl) throw new Error("updateAssetNotAvailable");
+      const assetName = releaseAssets(targetVersion).assetName;
+      const expected = await expectedDigest(downloadUrl, checksumUrl, assetName, targetVersion, options);
+      const { bytes, viaSource, sha256Short } = await downloadVerified(downloadUrl, expected, options, report);
+
+      // 2. 完整解包并验证布局，仅在安装包符合预期后才准备替换文件。
+      report({ phase: "installing" });
+      gitGuard(root);
+      const updates = prepareUpdatesDir(appRoot, root, dataDir);
+      staging = path.join(updates, `staging-${targetVersion}`);
+      fs.mkdirSync(staging);
+      stageOwned = true;
+      try { extractTarGz(bytes, staging); } catch (error) { throw new Error("updateInvalidBundle", { cause: error }); }
+      validateStaging(staging, targetVersion);
+      const stagedRule = path.join(staging, "rules", "AGENTS.md");
+      if (!fs.existsSync(path.join(root, "rules", "AGENTS.md")) && fs.existsSync(stagedRule)) {
+        fs.unlinkSync(stagedRule);
+      }
+
+      // 3. 替换插件条目，仅在写入成功后提示重载；业务数据和依赖不参与替换。
+      const backup = path.join(updates, `backup-${currentVersion}-${Date.now()}`);
+      await replaceRelease(root, staging, backup, report, gitGuard);
+      report({ phase: "done", installedVersion: targetVersion, viaSource, sha256Short, requiresReload: true, finishedAt: new Date().toISOString() });
+    } catch (error) {
+      const code = /^update[A-Z][a-zA-Z]+$/.test(error.message) ? error.message : "updateInstallFailed";
+      report({ phase: "error", error: code, finishedAt: new Date().toISOString() });
+    } finally {
+      if (stageOwned) {
+        try {
+          fs.rmSync(staging, { recursive: true, force: true, maxRetries: 2 });
+        } catch {
+          report({ cleanupWarning: "updateCleanupFailed" });
+        }
+      }
+      installing = undefined;
+    }
+    return getInstallState();
+  });
+  return installing;
 }

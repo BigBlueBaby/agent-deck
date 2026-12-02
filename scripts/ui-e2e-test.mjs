@@ -209,11 +209,11 @@ function buildHarness(appUrl, dataJson) {
 <html>
 <head><meta charset="utf-8"><style>html,body,iframe{margin:0;padding:0;width:100%;height:100%;border:0;display:block;}</style></head>
 <body>
-<iframe id="app-frame" src="${appUrl}" sandbox="allow-scripts allow-same-origin"></iframe>
+<iframe id="app-frame" src="${appUrl}" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
 <script>
 const data = ${dataJson};
 let currentTheme = "light";
-const hostState = { calls: [], snapshot: data.snapshot, environmentStatus: data.environmentStatus };
+const hostState = { calls: [], snapshot: data.snapshot, environmentStatus: data.environmentStatus, updatePhases: [], failNextUpdate: true };
 window.__HOST__ = hostState;
 window.__SET_THEME__ = (theme) => {
   currentTheme = theme;
@@ -262,6 +262,10 @@ window.addEventListener("message", (evt) => {
     hostState.calls.push({ name, args });
     let sc = structuredClone(hostState.snapshot);
     if (name === "ui_get_snapshot") {
+      if (hostState.updatePhases.length) {
+        Object.assign(hostState.snapshot.updateInstall, hostState.updatePhases.shift());
+        sc.updateInstall = structuredClone(hostState.snapshot.updateInstall);
+      }
       sc.generatedAt = new Date().toISOString();
       if (args.taskId && !args.followLatest) {
         const found = sc.tasks.find(t => t.id === args.taskId);
@@ -303,6 +307,16 @@ window.addEventListener("message", (evt) => {
         checkedAt: new Date().toISOString(),
         error: "",
       };
+      sc = structuredClone(hostState.snapshot);
+    } else if (name === "ui_install_update") {
+      const viaSource = "https://edgeone.gh-proxy.org/";
+      hostState.snapshot.updateInstall = { phase: "downloading", targetVersion: args.targetVersion, viaSource, receivedBytes: 70, totalBytes: 140 };
+      hostState.updatePhases = hostState.failNextUpdate ? [{ phase: "error", error: "updateChecksumMismatch" }] : [
+        { phase: "verifying" },
+        { phase: "installing" },
+        { phase: "done", sha256Short: "efc0d82a2ec6", installedVersion: args.targetVersion, requiresReload: true },
+      ];
+      hostState.failNextUpdate = false;
       sc = structuredClone(hostState.snapshot);
     }
     frame.contentWindow.postMessage({ jsonrpc: "2.0", id: msg.id, result: { isError: false, content: [], structuredContent: sc } }, "*");
@@ -404,10 +418,22 @@ async function main() {
       return res.result?.value;
     };
 
+    /** 使用 Chrome 的真实鼠标事件，让剪贴板测试具有浏览器认可的用户激活。 */
+    const clickFrame = async (selector) => {
+      const { x, y } = await evalFrame(`
+        const button = doc.querySelector(${JSON.stringify(selector)});
+        button.scrollIntoView({ block: "nearest" });
+        const rect = button.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      `);
+      await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+    };
+
     const assertNoHorizontalOverflow = async (label) => {
       const overflows = await evalFrame(`
         const bad = [];
-        const candidates = [doc.documentElement, doc.body, ...doc.querySelectorAll("aside, .task-sidebar, .task-list, nav, .rail, header, .view-header, .shell, .workspace, .task-detail, .global-view, .view-scroll, .global-grid, .panel, .setting-row, .presets, .quota-rings")];
+        const candidates = [doc.documentElement, doc.body, ...doc.querySelectorAll("aside, .task-sidebar, .task-list, nav, .rail, header, .view-header, .shell, .workspace, .task-detail, .global-view, .view-scroll, .global-grid, .panel, .setting-row, .presets, .quota-rings, .update-channel-form, .update-dialog[open], .update-dialog[open] .update-dialog-foot")];
         for (const el of candidates) {
           const st = getComputedStyle(el);
           if (st.display === "none" || el.clientWidth === 0) continue;
@@ -573,7 +599,20 @@ async function main() {
     await shot("1440-setup-bottom.png");
     await evalFrame(`const s = doc.querySelector('[data-scroll-key="setup"]'); if (s) s.scrollTop = 0;`);
 
-    // 5a. 验证点击「检查更新」弹出更新日志弹框并展示版本号变化与 Markdown 日志
+    // 5a. 保存下载通道和镜像前缀，再检查新版本及 Markdown 更新日志。
+    await evalFrame(`
+      const form = doc.querySelector('form[data-form="updates"]');
+      form.elements.updateMirrorMode.value = "mirror";
+      form.elements.customUpdateMirror.value = "https://mirror.example/gh/";
+      form.requestSubmit();
+    `);
+    await sleep(300);
+    const updatesSaveInfo = await evalFrame(`
+      const calls = window.parent.__HOST__.calls.filter(c => c.name === "ui_save_config");
+      const call = calls.find(c => c.args.patch?.ui?.updateMirrorMode);
+      return { ok: call?.args.patch.ui.updateMirrorMode === "mirror" && call?.args.patch.ui.customUpdateMirror === "https://mirror.example/gh/", calls, toasts: [...doc.querySelectorAll(".toast")].map(t => t.textContent) };
+    `);
+    assert.ok(updatesSaveInfo.ok, `版本卡片应将下载通道与自定义镜像保存到 UI 配置: ${JSON.stringify(updatesSaveInfo)}`);
     await evalFrame(`doc.querySelector('[data-action="check-update"]').click();`);
     await sleep(350);
     const updateModalCheck = await evalFrame(`
@@ -582,11 +621,84 @@ async function main() {
     `);
     assert.equal(updateModalCheck.open, true, "发现新版本时应自动弹出 update-dialog 更新弹框");
     assert.ok(updateModalCheck.text.includes("v2.3.0") && updateModalCheck.text.includes("中文更新说明"), "更新弹框应展示新版本号与更新日志");
+    assert.ok(updateModalCheck.text.includes("立即升级到 v2.3.0"), "可升级时展示一键安装主按钮");
     await shot("1440-update-modal.png");
+
+    // 5b. 拒绝异步剪贴板 API，实际执行原生 copy 并核实模态框里的全量选区。
+    await cdp.send("Page.bringToFront");
+    await evalFrame(`
+      const win = doc.defaultView;
+      win.__copyProof = { events: 0 };
+      Object.defineProperty(win.navigator, "clipboard", { configurable: true, value: {
+        writeText: () => Promise.reject(new win.DOMException("Blocked clipboard", "NotAllowedError")),
+      } });
+      doc.addEventListener("copy", () => { win.__copyProof.events += 1; });
+      const exec = doc.execCommand.bind(doc);
+      doc.execCommand = (command) => {
+        const field = doc.activeElement;
+        const proof = win.__copyProof;
+        if (command !== "copy") return exec(command);
+        proof.modal = Boolean(field?.closest("dialog.update-dialog[open]"));
+        proof.readOnly = field?.readOnly === true;
+        proof.value = field?.value || "";
+        proof.selected = proof.value.slice(field?.selectionStart, field?.selectionEnd);
+        proof.result = exec(command);
+        return proof.result;
+      };
+    `);
+    const copySelector = '[data-update-action="copy-upgrade"]';
+    await clickFrame(copySelector);
+    const proof = await evalFrame(`return doc.defaultView.__copyProof;`);
+    assert.ok(proof.modal && proof.readOnly, "降级选区必须位于打开的 dialog 内且为只读");
+    assert.ok(proof.value.includes("https://github.com/BigBlueBaby/agent-deck"));
+    assert.equal(proof.selected, proof.value, "降级复制必须选中整段升级指令");
+    assert.equal(proof.result, true, "真实浏览器原生 execCommand 必须返回成功");
+    assert.equal(proof.events, 1, "真实浏览器应派发 copy 事件");
+    assert.equal(await evalFrame(`return doc.querySelector(".update-copy-status").hidden;`), false);
+
+    // 5c. 宿主再拒绝原生复制时，弹框公开只读指令并自动全选。
+    await evalFrame(`doc.execCommand = () => false;`);
+    await clickFrame(copySelector);
+    assert.ok(await evalFrame(`
+      const field = doc.querySelector(".upgrade-command-box");
+      return !field.parentElement.hidden && field.readOnly && field === doc.activeElement
+        && field.selectionStart === 0 && field.selectionEnd === field.value.length
+        && field.value === doc.defaultView.__copyProof.value;
+    `), "双重拒绝时应保留可手动复制的完整选区");
+    await assertNoHorizontalOverflow("1440px-update-copy-fallback");
+
+    // 5d. 首次校验失败可重试，随后轮询可见阶段并核对成功结果。
+    await clickFrame('[data-update-action="install-update"]');
+    let failure = "";
+    for (let i = 0; i < 30 && !failure; i++) {
+      failure = await evalFrame(`return doc.querySelector('[data-install-phase="error"]')?.innerText || "";`);
+      if (!failure) await sleep(100);
+    }
+    assert.ok(failure.includes("未通过 SHA-256 校验"), "校验失败应在弹框内说明拒收原因");
+    await clickFrame('[data-update-action="install-update"]');
+    const observed = new Set();
+    for (let i = 0; i < 40; i++) {
+      const phase = await evalFrame(`return doc.querySelector("[data-install-phase]")?.dataset.installPhase;`);
+      observed.add(phase);
+      if (phase === "done") break;
+      await sleep(100);
+    }
+    for (const phase of ["downloading", "verifying", "installing", "done"]) {
+      assert.ok(observed.has(phase), `更新弹框应展示 ${phase} 阶段`);
+    }
+    assert.ok(await evalFrame(`
+      const status = doc.querySelector('[data-install-phase="done"]').innerText;
+      const calls = window.parent.__HOST__.calls.filter(c => c.name === "ui_install_update");
+      return calls.length === 2 && calls.every(call => call.args.targetVersion === "2.3.0")
+        && status.includes("edgeone.gh-proxy.org") && status.includes("SHA-256 校验通过")
+        && status.includes("efc0d82a2ec6") && status.includes("重载 AgentDeck")
+        && !doc.querySelector('[data-update-action="install-update"]');
+    `), "安装成功后显示来源、摘要和重载指引，并收起安装入口");
+    await shot("1440-update-installed.png");
     await evalFrame(`doc.querySelector('dialog.update-dialog [data-update-action="close"]').click();`);
     await sleep(200);
 
-    // 5b. 验证中英双语实时切换
+    // 5e. 验证中英双语实时切换
     await evalFrame(`doc.querySelector('[data-action="language"]').click();`);
     await sleep(300);
     const enTitle = await evalFrame(`return doc.querySelector("h1")?.textContent || "";`);
@@ -631,6 +743,11 @@ async function main() {
           assert.ok(within, `${viewport}px-${theme}-${view} 气泡不得超出视口`);
           await assertNoHorizontalOverflow(`${viewport}px-${theme}-${view}-tooltip`);
         }
+        await evalFrame(`doc.querySelector('[data-action="open-update"]').click();`);
+        await sleep(250);
+        await assertNoHorizontalOverflow(`${viewport}px-${theme}-update-dialog`);
+        await evalFrame(`doc.querySelector('dialog.update-dialog [data-update-action="close"]').click();`);
+        await sleep(160);
       }
     }
     await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
@@ -648,7 +765,7 @@ async function main() {
     if (exceptions.length > 0) console.error("EXCEPTIONS:", JSON.stringify(exceptions, null, 2));
     assert.equal(exceptions.length, 0, `页面存在 ${exceptions.length} 条未捕获 JS 异常`);
 
-    console.log("[PASS E2E 9/9] 真 Chrome 3视口(440/1024/1440px)全交互 + 零横滚 + 侧栏拖拽 + 全局页解耦 + 双语切换 + 5张高清截图全部通过！");
+    console.log("[PASS E2E 9/9] 真 Chrome 三视口、零横滚、模态剪贴板、更新进度、双语与截图全部通过！");
   } finally {
     if (cdp) cdp.close();
     try { proc.kill("SIGTERM"); } catch {}

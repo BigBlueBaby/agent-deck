@@ -196,13 +196,17 @@ function guardrails(ctx) {
   </section>`;
 }
 
-/** 版本信息与自动/手动更新检查卡片，支持随时查看最新 Release 日志与一键复制升级指令。 */
-function updatesCard({ t, snapshot, busy, fmt, appVersion }) {
+/** 展示已安装版本、自动检查开关与带说明的下载通道设置。 */
+function updatesCard(ctx) {
+  const { t, snapshot, busy, fmt, appVersion } = ctx;
   const upd = snapshot.updateStatus || {};
-  const autoCheck = snapshot.config?.ui?.autoCheckUpdates !== false;
+  const uiConfig = snapshot.config.ui || {};
+  const autoCheck = uiConfig.autoCheckUpdates !== false;
   const cur = appVersion || snapshot.appVersion || "2.0.0";
   const hasUpdate = Boolean(upd.hasUpdate && upd.latestVersion);
-  const badgeHtml = hasUpdate
+  const badgeHtml = snapshot.updateInstall?.requiresReload
+    ? `<span class="badge success-badge">${esc(t("updateReloadPending"))}</span>`
+    : hasUpdate
     ? `<span class="badge state-reviewing">${esc(t("updateAvailableBadge", upd.latestVersion))}</span>`
     : `<span class="badge ${upd.error ? "state-failed" : upd.latestVersion ? "success-badge" : ""}">${esc(t(upd.error ? "updateCheckError" : upd.latestVersion ? "upToDate" : "updateUnknown"))}</span>`;
   return `<section class="card panel full update-card" data-scroll-anchor="updates">
@@ -221,6 +225,17 @@ function updatesCard({ t, snapshot, busy, fmt, appVersion }) {
     <div class="update-card-toggle">
       <label class="switch-label setting-row"><span class="setting-copy"><strong>${esc(t("autoCheckUpdates"))} ${tip(t("autoCheckUpdatesHelp"))}</strong><small>${esc(t("autoCheckUpdatesHelp"))}</small></span><input class="toggle-switch" type="checkbox" role="switch" aria-label="${esc(t("autoCheckUpdates"))}" data-tip="${esc(t("autoCheckUpdatesHelp"))}" data-toggle="auto-update" ${autoCheck ? "checked" : ""}></label>
     </div>
+    <form class="update-channel-form" data-form="updates">
+      <div class="form-grid">
+        ${field(ctx, "updates", "updateMirrorMode", t("updateMirrorMode"), uiConfig.updateMirrorMode || "auto", {
+          choices: [["auto", t("updateMirrorAuto")], ["direct", t("updateMirrorDirect")], ["mirror", t("updateMirrorFirst")]],
+        })}
+        ${field(ctx, "updates", "customUpdateMirror", t("customUpdateMirror"), uiConfig.customUpdateMirror, {
+          type: "url", max: 512, placeholder: t("customUpdateMirrorPlaceholder"),
+        })}
+      </div>
+      <div class="form-actions">${saveButton(ctx)}</div>
+    </form>
     ${upd.error ? `<p class="probe-result negative" role="status">${esc(t(upd.error))}</p>` : ""}
   </section>`;
 }

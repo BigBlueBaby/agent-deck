@@ -61,7 +61,27 @@ root.after(dialog);
 const updateDialog = document.createElement("dialog");
 updateDialog.className = "update-dialog";
 updateDialog.setAttribute("aria-label", "AgentDeck Updates");
+const updateDialogContent = document.createElement("div");
+const updateCopyStatus = document.createElement("p");
+updateCopyStatus.className = "update-copy-status";
+updateCopyStatus.setAttribute("role", "status");
+updateCopyStatus.hidden = true;
+const upgradeCommand = document.createElement("label");
+upgradeCommand.className = "upgrade-command field";
+upgradeCommand.hidden = true;
+const upgradeCommandLabel = document.createElement("span");
+const upgradeCommandField = document.createElement("textarea");
+upgradeCommandField.className = "upgrade-command-box";
+upgradeCommandField.readOnly = true;
+upgradeCommandField.rows = 4;
+upgradeCommand.append(upgradeCommandLabel, upgradeCommandField);
+updateDialog.append(updateDialogContent, updateCopyStatus, upgradeCommand);
+updateDialog.addEventListener("close", () => {
+  updateCopyStatus.hidden = true;
+  upgradeCommand.hidden = true;
+});
 dialog.after(updateDialog);
+let installRequestError = "";
 
 const tooltip = document.createElement("div");
 tooltip.id = "deck-tooltip";
@@ -167,15 +187,51 @@ function errorText(error) {
   return error?.code === -32001 || /timed out|timeout/i.test(message) ? t("requestTimeout") : t(message);
 }
 
-/** 更新弹框独立于主 DOM 渲染，支持查看版本差异、Markdown 更新日志与一键复制升级指令。 */
+/** 安装期间加快轮询，按钮与状态条分别反映请求和后台任务的实际进度。 */
+function updateInProgress() {
+  return ["downloading", "verifying", "installing"].includes(snapshot.updateInstall?.phase);
+}
+
+/** 将服务端阶段映射为可读状态，下载长度未知时使用不定进度条。 */
+function renderInstallStatus(install, starting) {
+  const phase = install.phase;
+  const source = install.viaSource === "direct" ? t("updateDirectSource") : install.viaSource || "";
+  let status = "";
+  let progress = "";
+  if (phase === "done") {
+    status = t("updateInstalled", install.installedVersion, source, install.sha256Short);
+  } else if (installRequestError) {
+    status = installRequestError;
+  } else if (phase === "error" && !starting) {
+    status = t(install.error || "updateInstallFailed");
+  } else if (phase === "downloading" || starting && !updateInProgress()) {
+    status = source ? t("updateDownloading", source) : t("updatePreparing");
+    const { totalBytes, receivedBytes } = install;
+    const known = phase === "downloading" && Number.isFinite(totalBytes) && totalBytes > 0 && Number.isFinite(receivedBytes);
+    progress = `<progress aria-label="${esc(status)}"${known ? ` max="${totalBytes}" value="${Math.min(receivedBytes, totalBytes)}"` : ""}></progress>`;
+  } else if (phase === "verifying" || phase === "installing") {
+    status = t(phase === "verifying" ? "updateVerifying" : "updateInstalling");
+  }
+  if (!status) return "";
+  const tone = phase === "done" ? "positive" : installRequestError || phase === "error" && !starting ? "negative" : "";
+  return `<div class="update-install-status ${tone}" role="status" data-install-phase="${esc(phase || "idle")}"><span>${esc(status)}</span>${progress}
+    ${install.cleanupWarning ? `<small>${esc(t(install.cleanupWarning))}</small>` : ""}
+  </div>`;
+}
+
+/** 更新弹框独立于主 DOM 渲染，手动复制框在快照刷新时保留焦点和选区。 */
 function renderUpdateDialog() {
   hideTip();
   const status = snapshot.updateStatus || {};
   const fmt = formats(locale());
   const cur = currentVersion();
   const latest = status.latestVersion || cur;
-  const hasUpdate = Boolean(status.hasUpdate);
-  const title = hasUpdate ? t("updateAvailable") : t("versionAndNotes");
+  const hasUpdate = Boolean(status.hasUpdate && status.latestVersion);
+  const install = snapshot.updateInstall || {};
+  const starting = busy("install-update");
+  const installing = starting || updateInProgress();
+  const canInstall = hasUpdate && !install.requiresReload;
+  const title = install.requiresReload ? t("updateComplete") : hasUpdate ? t("updateAvailable") : t("versionAndNotes");
   const versionBar = hasUpdate
     ? `<span class="version-chip">v${esc(cur)}</span><span class="version-arrow">→</span><span class="version-chip is-new">v${esc(latest)}</span>`
     : `<span class="version-chip">v${esc(cur)}</span><span class="badge ${status.error ? "state-failed" : status.latestVersion ? "success-badge" : ""}">${esc(t(status.error ? "updateCheckError" : status.latestVersion ? "upToDate" : "updateUnknown"))}</span>`;
@@ -183,24 +239,27 @@ function renderUpdateDialog() {
   const notes = status.releaseNotes
     ? `<div class="update-notes markdown">${markdown(status.releaseNotes)}</div>`
     : `<p class="muted">${esc(status.error ? t(status.error) : t("noReleaseNotes"))}</p>`;
-  updateDialog.innerHTML = `<div class="update-dialog-head">
+  updateDialogContent.innerHTML = `<div class="update-dialog-head">
       <div><h2>${esc(title)}</h2><div class="update-version-bar">${versionBar}${published}</div></div>
       <button type="button" class="button ghost icon-only" data-update-action="close" aria-label="${esc(t("close"))}">✕</button>
     </div>
     ${notes}${status.error && status.releaseNotes ? `<p class="negative" role="status">${esc(t(status.error))}</p>` : ""}
+    ${renderInstallStatus(install, starting)}
     <div class="update-dialog-foot">
       <div class="update-dialog-left">
-        <button type="button" class="button" data-update-action="check" ${busy("update") ? "disabled" : ""}>${esc(t(busy("update") ? "checkingUpdate" : "checkUpdates"))}</button>
-        ${hasUpdate ? `<button type="button" class="button ghost" data-update-action="skip">${esc(t("skipVersion"))}</button>` : ""}
+        <button type="button" class="button" data-update-action="check" ${busy("update") || installing ? "disabled" : ""}>${esc(t(busy("update") ? "checkingUpdate" : "checkUpdates"))}</button>
+        ${canInstall && !installing ? `<button type="button" class="button ghost" data-update-action="skip">${esc(t("skipVersion"))}</button>` : ""}
       </div>
       <div class="update-dialog-right">
         <button type="button" class="button" data-update-action="open-release">${esc(t("openRelease"))}</button>
-        <button type="button" class="button primary" data-update-action="copy-upgrade">${esc(t("copyUpgradePrompt"))}</button>
+        <button type="button" class="button" data-update-action="copy-upgrade">${esc(t("copyUpgradePrompt"))}</button>
+        ${canInstall ? `<button type="button" class="button primary" data-update-action="install-update" ${installing || busy("update") || connection !== "ready" ? "disabled" : ""}>${esc(t("installUpdate", latest))}</button>` : ""}
       </div>
     </div>`;
-  decorateTips(updateDialog);
+  decorateTips(updateDialogContent);
 }
 
+/** 打开版本弹框，保留后台任务状态供关闭后再次查看。 */
 function openUpdateDialog() {
   if (dialog.open) return;
   renderUpdateDialog();
@@ -213,6 +272,20 @@ updateDialog.addEventListener("click", async (event) => {
   if (!btn || btn.disabled) return;
   const action = btn.dataset.updateAction;
   if (action === "close") { closeDialog(updateDialog); return; }
+  if (action === "install-update") {
+    installRequestError = "";
+    await perform("install-update", async () => {
+      try {
+        const targetVersion = snapshot.updateStatus?.latestVersion;
+        const version = ++readVersion;
+        const result = await invoke("ui_install_update", { targetVersion, ...selection() }, 60_000);
+        if (version === readVersion && !acceptSnapshot(result)) throw new Error("operationFailed");
+      } catch (error) {
+        installRequestError = errorText(error);
+      }
+    });
+    return;
+  }
   if (action === "check") {
     await actions["check-update"]?.(null, null, { fromDialog: true });
     if (updateDialog.open) renderUpdateDialog();
@@ -235,11 +308,20 @@ updateDialog.addEventListener("click", async (event) => {
     return;
   }
   if (action === "copy-upgrade") {
+    const command = t("upgradePromptText");
     try {
-      await copyText(t("upgradePromptText"));
-      toast(t("upgradePromptCopied"));
-    } catch (error) {
-      toast(errorText(error), true);
+      await copyText(command);
+      if (!updateDialog.open) return;
+      upgradeCommand.hidden = true;
+      updateCopyStatus.textContent = t("upgradePromptCopied");
+      updateCopyStatus.hidden = false;
+    } catch {
+      if (!updateDialog.open) return;
+      updateCopyStatus.hidden = true;
+      upgradeCommandLabel.textContent = t("upgradePromptManual");
+      upgradeCommandField.value = command;
+      upgradeCommand.hidden = false;
+      selectCopyField(upgradeCommandField);
     }
   }
 });
@@ -408,10 +490,9 @@ function acceptSnapshot(value) {
     if (!["running", "queued"].includes(task.status)) ui.cancelling.delete(task.id);
   }
   render();
-  if (updateDialog.open) renderUpdateDialog();
   const upd = incoming.updateStatus;
   if (upd?.hasUpdate && upd.latestVersion && incoming.config?.ui?.autoCheckUpdates !== false &&
-    upd.latestVersion !== incoming.config?.ui?.dismissedUpdateVersion && upd.latestVersion !== autoPromptedVersion) {
+    !incoming.updateInstall?.requiresReload && upd.latestVersion !== incoming.config?.ui?.dismissedUpdateVersion && upd.latestVersion !== autoPromptedVersion) {
     autoPromptedVersion = upd.latestVersion;
     queueMicrotask(openUpdateDialog);
   }
@@ -458,7 +539,7 @@ function schedulePoll() {
   clearTimeout(pollTimer);
   if (document.hidden || connection !== "ready") return;
   const running = snapshot.selectedTask?.status === "running" || snapshot.tasks.some((task) => task.status === "running");
-  const delay = running ? snapshot.config?.ui?.pollRunningMs ?? 3000 : snapshot.config?.ui?.pollIdleMs ?? 15000;
+  const delay = updateInProgress() ? 750 : running ? snapshot.config?.ui?.pollRunningMs ?? 3000 : snapshot.config?.ui?.pollIdleMs ?? 15000;
   pollTimer = setTimeout(async () => {
     try {
       await refresh();
@@ -740,15 +821,24 @@ async function copyText(text) {
   const active = document.activeElement;
   const field = document.createElement("textarea");
   field.className = "clipboard-field";
+  field.readOnly = true;
   field.value = text;
-  document.body.append(field);
-  field.select();
+  const host = active?.closest("dialog[open]") || document.querySelector("dialog[open]") || document.body;
+  host.append(field);
   try {
+    selectCopyField(field);
     if (!document.execCommand("copy")) throw new Error("clipboardError");
   } finally {
     field.remove();
     active?.focus({ preventScroll: true });
   }
+}
+
+/** 聚焦并明确选中完整指令，兼容对 textarea 选区处理不同的嵌入宿主。 */
+function selectCopyField(field) {
+  field.focus({ preventScroll: true });
+  field.select();
+  field.setSelectionRange(0, field.value.length);
 }
 
 /** 将界面点击映射到当前工单操作、全局配置或宿主动作。 */
@@ -774,7 +864,7 @@ const actions = {
     }
   },
   "check-update": (_, __, opts = {}) => perform("update", async () => {
-    const result = await invoke("ui_check_update", { force: true, ...selection() });
+    const result = await invoke("ui_check_update", { force: true, ...selection() }, 60_000);
     acceptSnapshot(result);
     const upd = result.updateStatus;
     if (upd?.error) {
@@ -931,6 +1021,8 @@ async function submitSettings(key, form) {
       activePreset: fields.activePreset?.value || snapshot.config.guardrails.activePreset,
       customRules: lines(fields.customRules.value, 40, 2000), disableNestedSubagents: fields.disableNestedSubagents.checked,
     } };
+  } else if (key === "updates") {
+    patch = { ui: { updateMirrorMode: fields.updateMirrorMode.value, customUpdateMirror: fields.customUpdateMirror.value.trim() } };
   } else if (key === "provider") {
     const input = providerInput(form);
     const providers = snapshot.config.providers.custom ?? [];

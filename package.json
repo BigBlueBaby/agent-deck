@@ -1,6 +1,6 @@
 {
   "name": "agent-deck",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": false,
   "type": "module",
   "description": "Multi-agent orchestration & visual review workbench for Google Antigravity (Codex CLI, Magpie, OpenAI-compatible gateways, and Parallax dynamic routing).",
@@ -38,6 +38,7 @@
     "test": "npm run build:ui && npm run test:smoke && npm run test:ui",
     "sync:policy": "node scripts/sync-parallax.mjs",
     "install:local": "node scripts/install-local.mjs",
+    "pack:release": "node scripts/pack-release.mjs",
     "release": "node scripts/release.mjs",
     "validate": "agy plugin validate . --strict"
   },
