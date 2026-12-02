@@ -16,8 +16,8 @@ const modes = new Set(["burst", "balanced", "free_only"]);
 const widthLimit = (width) => Math.max(200, Math.min(420, Math.round(Number(width) || 268)));
 const ui = {
   view: "tasks", tab: "activity", width: 268, collapsed: false, reasoning: false, quotaDisplay: "remaining",
-  search: { tasks: "", files: "", models: "" }, taskFilter: "all", fileFilter: "all",
-  requestedTask: undefined, notes: new Map(), diffs: new Map(), cancelling: new Set(),
+  search: { tasks: "", files: "", models: "" }, taskFilter: "all", fileFilter: "all", timelineFilter: "all",
+  requestedTask: undefined, diffs: new Map(), cancelling: new Set(),
   forms: new Map(), models: null, provider: null, probes: new Map(), environment: null,
 };
 
@@ -91,15 +91,17 @@ tooltip.setAttribute("aria-hidden", "true");
 tooltip.setAttribute("popover", "manual");
 document.body.append(tooltip);
 let tipOwner;
+let tipDescription;
 
 /** 清除悬停描述关联；浮层始终独立于滚动内容，不撑宽表格或侧栏。 */
 function hideTip() {
-  if (tipOwner) {
-    const descriptions = (tipOwner.getAttribute("aria-describedby") || "").split(/\s+/).filter((id) => id && id !== tooltip.id);
-    if (descriptions.length) tipOwner.setAttribute("aria-describedby", descriptions.join(" "));
-    else tipOwner.removeAttribute("aria-describedby");
+  if (tipDescription) {
+    const descriptions = (tipDescription.getAttribute("aria-describedby") || "").split(/\s+/).filter((id) => id && id !== tooltip.id);
+    if (descriptions.length) tipDescription.setAttribute("aria-describedby", descriptions.join(" "));
+    else tipDescription.removeAttribute("aria-describedby");
   }
   tipOwner = null;
+  tipDescription = null;
   tooltip.classList.remove("is-visible");
   tooltip.setAttribute("aria-hidden", "true");
   if (typeof tooltip.hidePopover === "function" && tooltip.matches(":popover-open")) tooltip.hidePopover();
@@ -108,16 +110,17 @@ function hideTip() {
 }
 
 /** 轻量测量视口边界，优先上方、不够则下方；弹框内使用同一顶层浮层。 */
-function showTip(target) {
-  if (!target?.dataset.tip || target === tipOwner) return;
+function showTip(target, described = target) {
+  if (!target?.dataset.tip || target === tipOwner && described === tipDescription) return;
   hideTip();
   tipOwner = target;
+  tipDescription = described;
   (typeof tooltip.showPopover === "function" ? document.body : target.closest("dialog[open]") || document.body).append(tooltip);
   tooltip.textContent = target.dataset.tip;
   tooltip.showPopover?.();
-  const descriptions = new Set((target.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
+  const descriptions = new Set((described.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
   descriptions.add(tooltip.id);
-  target.setAttribute("aria-describedby", [...descriptions].join(" "));
+  described.setAttribute("aria-describedby", [...descriptions].join(" "));
   const rect = target.getBoundingClientRect();
   const width = document.documentElement.clientWidth;
   const height = document.documentElement.clientHeight;
@@ -128,27 +131,23 @@ function showTip(target) {
   tooltip.setAttribute("aria-hidden", "false");
 }
 
-/** 统一接管旧 title 与图标按钮说明，保留所有 data-action 契约且不重复弹原生气泡。 */
+/** 只迁移有额外信息的旧 title，例如完整路径或绝对时间。 */
 function decorateTips(container) {
-  for (const node of container.querySelectorAll("[title], button, select")) {
-    const text = node.getAttribute("title") || node.getAttribute("aria-label") || node.textContent.trim();
-    if (!node.dataset.tip && text) node.dataset.tip = text;
+  const normalize = (value) => value.trim().replace(/\s+/g, " ");
+  for (const node of container.querySelectorAll("[title]")) {
+    const text = node.getAttribute("title").trim();
+    if (!node.dataset.tip && text && normalize(text) !== normalize(node.textContent)) node.dataset.tip = text;
     node.removeAttribute("title");
   }
 }
 
 document.addEventListener("pointerover", (event) => showTip(event.target.closest?.("[data-tip]")));
-document.addEventListener("focusin", (event) => showTip(event.target.closest?.("[data-tip]")));
+document.addEventListener("focusin", (event) => showTip(event.target.closest?.("[data-tip]"), event.target));
 document.addEventListener("pointerout", (event) => { if (tipOwner && !tipOwner.contains(event.relatedTarget)) hideTip(); });
 document.addEventListener("focusout", (event) => { if (tipOwner?.contains(event.target)) hideTip(); });
 document.addEventListener("scroll", hideTip, true);
 window.addEventListener("resize", hideTip);
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") hideTip(); });
-document.addEventListener("click", (event) => {
-  if (!event.target.closest?.(".tip-trigger")) return;
-  event.preventDefault();
-  event.stopPropagation();
-}, true);
 
 /** 淡出后才关闭原生模态框，保留确认返回值；减少动画偏好时立即关闭。 */
 function closeDialog(target, returnValue = target.returnValue) {
@@ -391,7 +390,7 @@ function activeFocus() {
 function navigation(narrow) {
   return `<nav class="${narrow ? "segments" : "rail-nav"}" aria-label="${esc(t("navigation"))}">${Object.keys(views).map((key) => {
     const short = `short${key[0].toUpperCase()}${key.slice(1)}`;
-    return `<button type="button" data-action="view" data-id="${key}" aria-current="${key === ui.view}" aria-label="${esc(t(key))}" title="${esc(t(key))}">
+    return `<button type="button" data-action="view" data-id="${key}" aria-current="${key === ui.view}" aria-label="${esc(t(key))}"${narrow ? "" : ` data-tip="${esc(t(key))}"`}>
       ${icon(key, narrow ? 16 : 20)}${narrow ? `<span>${esc(t(short))}</span>` : ""}</button>`;
   }).join("")}</nav>`;
 }
@@ -414,7 +413,7 @@ function render() {
   }
   const narrow = narrowScreen.matches;
   const language = button("language", "中 / EN", {
-    kind: "ghost language-button", disabled: !snapshot.config || busy("config"), accessible: t("switchLanguage"),
+    kind: "ghost language-button", disabled: !snapshot.config || busy("config"), accessible: t("switchLanguage"), tip: t("switchLanguage"),
   });
   const hasUpdate = Boolean(snapshot.updateStatus?.hasUpdate);
   const versionBadge = `<button type="button" class="button ghost version-pill ${hasUpdate ? "has-update" : ""}" data-action="open-update" title="${esc(hasUpdate ? t("updateAvailableTip", snapshot.updateStatus.latestVersion) : t("versionAndNotes"))}" aria-label="${esc(t("versionAndNotes"))}"><span>v${esc(currentVersion())}</span>${hasUpdate ? '<i class="update-dot" aria-hidden="true"></i>' : ""}</button>`;
@@ -436,13 +435,13 @@ function render() {
   for (const input of root.querySelectorAll('input[type="password"]')) {
     input.value = ui.forms.get(input.form.dataset.form)?.[input.name] ?? "";
   }
+  decorateTips(root);
   const next = focus?.find();
   if (next && !next.disabled) {
     next.focus({ preventScroll: true });
     if (typeof focus.start === "number" && next.selectionStart != null) next.setSelectionRange(focus.start, focus.end, focus.direction);
   }
   restoreScroll();
-  decorateTips(root);
   animateQuotaRings(ringOffsets);
   if (updateDialog.open) renderUpdateDialog();
 }
@@ -485,6 +484,7 @@ function acceptSnapshot(value) {
   if (previousId && previousId !== incoming.selectedTaskId) {
     ui.search.files = "";
     ui.fileFilter = "all";
+    ui.timelineFilter = "all";
   }
   for (const task of [...incoming.tasks, incoming.selectedTask].filter(Boolean)) {
     if (!["running", "queued"].includes(task.status)) ui.cancelling.delete(task.id);
@@ -885,8 +885,25 @@ const actions = {
     }
   },
   task: selectTask,
+  "open-task": async (id) => {
+    if (!id) return;
+    ui.view = "tasks";
+    ui.taskFilter = "all";
+    ui.search.tasks = "";
+    if (ui.requestedTask === id && snapshot.selectedTaskId === id) render();
+    else await selectTask(id);
+    if (ui.view === "tasks" && snapshot.selectedTaskId === id && ui.requestedTask === id) {
+      root.querySelector('.task-row[aria-current="true"], [data-task-select]')?.focus();
+    }
+  },
   "task-filter": (id) => { ui.taskFilter = id; render(); },
   "file-filter": (id) => { ui.fileFilter = id; render(); },
+  "timeline-filter": (id) => {
+    if (id === ui.timelineFilter) return;
+    ui.timelineFilter = id;
+    render();
+    root.querySelector(".timeline-scroll")?.scrollTo(0, 0);
+  },
   sidebar: () => saveSidebar({ sidebarCollapsed: !ui.collapsed }),
   language: () => perform("config", () => saveConfig({ ui: { locale: locale() === "en" ? "zh-CN" : "en" } })),
   refresh: () => perform("refresh", async () => {
@@ -913,6 +930,12 @@ const actions = {
   }),
   "copy-summary": () => perform("copy", async () => {
     await copyText(snapshot.selectedTask.lastSummary);
+    toast(t("copied"));
+  }, { redraw: false }),
+  "copy-message": (id) => perform("copy", async () => {
+    const message = snapshot.messages?.find((row) => String(row.id) === id);
+    if (!message) return;
+    await copyText(String(message.content ?? ""));
     toast(t("copied"));
   }, { redraw: false }),
   "load-diff": loadDiff,
@@ -1068,8 +1091,7 @@ root.addEventListener("input", (event) => {
   }
   const form = element.form;
   const key = form?.dataset.form;
-  if (key === "note") ui.notes.set(form.dataset.id, element.value);
-  else if (key && element.name && (element.type !== "radio" || element.checked)) {
+  if (key && element.name && (element.type !== "radio" || element.checked)) {
     ui.forms.set(key, { ...ui.forms.get(key), [element.name]: element.type === "checkbox" ? element.checked : element.value });
     if (key === "provider" && ["baseUrl", "apiKey"].includes(element.name) && ui.probes.delete("editor")) render();
   }
@@ -1104,18 +1126,7 @@ root.addEventListener("submit", (event) => {
   if (!key) return;
   event.preventDefault();
   if (composing) return;
-  if (key === "note") {
-    const taskId = form.dataset.id;
-    const content = form.elements.content.value.trim();
-    if (!content) return;
-    void perform("task-write", async () => {
-      await write("ui_add_human_note", { taskId, content });
-      if (ui.notes.get(taskId)?.trim() === content) ui.notes.delete(taskId);
-      toast(t("noteSent"));
-    });
-  } else {
-    void perform("config", () => submitSettings(key, form));
-  }
+  void perform("config", () => submitSettings(key, form));
 });
 
 root.addEventListener("compositionstart", () => { composing = true; });

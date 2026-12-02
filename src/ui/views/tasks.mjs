@@ -5,6 +5,7 @@ import { inspector } from "../components/inspector.mjs";
 const statuses = ["queued", "running", "reviewing", "need_human", "failed", "done", "cancelled"];
 const tabs = [["activity", "log"], ["changes", "diff"], ["conversation", "chat"]];
 const activeStatuses = new Set(["queued", "running", "need_human"]);
+const summarizedStatuses = new Set(["reviewing", "done", "failed"]);
 
 /** 规范状态样式类，未知状态仍以文本显示。 */
 function badge(t, status) {
@@ -23,7 +24,7 @@ export function tasksView(ctx) {
     </select></div>`;
   const content = task ? `${taskHeader(ctx, picker)}
     ${tabBar(ctx)}
-    ${ui.tab === "changes" ? changesView(ctx) : ui.tab === "conversation" ? conversationView(ctx) : activityView(ctx)}`
+    ${ui.tab === "changes" ? changesView(ctx) : ui.tab === "conversation" ? timelineView(ctx) : activityView(ctx)}`
     : `<div class="view-header"><h1>${esc(t("tasks"))}</h1>${picker}${button("refresh", t("refresh"), { symbol: "refresh", iconOnly: true, disabled: busy("refresh") })}</div>
       <div class="view-scroll"><div class="card">${empty(t("emptyTasks"), t("noTaskDetail"))}</div></div>`;
   return `<div class="tasks-layout ${hasSidebar ? "has-sidebar" : ""}">
@@ -33,16 +34,20 @@ export function tasksView(ctx) {
 
 /** 保留当前工单选项，包括服务端列表裁剪后仍可见的选中详情。 */
 function options(snapshot, t) {
-  const tasks = [...(snapshot.tasks ?? [])];
-  if (snapshot.selectedTask && !tasks.some(({ id }) => id === snapshot.selectedTaskId)) tasks.unshift(snapshot.selectedTask);
+  const tasks = tasksWithSelection(snapshot);
   const all = [`<option value="">${esc(t("selectTask"))}</option>`];
   return all.concat(tasks.map((task) => `<option value="${esc(task.id)}" ${task.id === snapshot.selectedTaskId ? "selected" : ""}>${esc(task.title)}</option>`)).join("");
+}
+
+/** 历史账本可跳转到列表裁剪之外的工单，选择器与侧栏仍显示该详情。 */
+function tasksWithSelection({ tasks = [], selectedTask }) {
+  return selectedTask && !tasks.some(({ id }) => id === selectedTask.id) ? [selectedTask, ...tasks] : tasks;
 }
 
 /** 工单列表按标题、模型或仓库检索，每行只使用两行高度。 */
 function sidebar({ t, snapshot, ui, fmt }) {
   const query = ui.search.tasks.toLowerCase().trim();
-  const tasks = snapshot.tasks ?? [];
+  const tasks = tasksWithSelection(snapshot);
   const filtered = tasks.filter((task) => {
     const matches = !query || [task.title, task.model, task.repoPath].some((value) => String(value ?? "").toLowerCase().includes(query));
     return matches && (ui.taskFilter === "all" || (ui.taskFilter === "active" ? activeStatuses.has(task.status) : task.status === "reviewing"));
@@ -183,7 +188,7 @@ function activityView(ctx) {
           <p>${inlineMarkdown(summaryLine || t("noSummary"))}</p>${progress(t, task.status)}
         </section>
         <section class="card events"><div class="section-heading"><h2>${esc(t("activity"))}</h2>
-          <label class="switch-label" data-tip="${esc(t("showReasoning"))}"><input class="toggle-switch" type="checkbox" role="switch" aria-label="${esc(t("showReasoning"))}" data-toggle="reasoning" ${ui.reasoning ? "checked" : ""}>${esc(t("showReasoning"))}</label></div>
+          <label class="switch-label" data-tip="${esc(t("showReasoningHelp"))}"><input class="toggle-switch" type="checkbox" role="switch" aria-label="${esc(t("showReasoning"))}" data-toggle="reasoning" ${ui.reasoning ? "checked" : ""}>${esc(t("showReasoning"))}</label></div>
           ${feed || empty(t("empty"))}
         </section>
       </div>
@@ -250,23 +255,116 @@ function renderDiff(id, diff) {
   }).join("")}</pre>`;
 }
 
-/** 对话支持安全 Markdown、长文折叠与按工单隔离的固定批注框。 */
-function conversationView({ t, snapshot, ui, fmt, busy }) {
-  const id = snapshot.selectedTaskId;
-  const rows = (snapshot.messages ?? []).map((message) => {
-    const content = String(message.content ?? "");
-    const sender = ["orchestrator", "worker", "human"].includes(message.sender) ? message.sender : "other";
-    const long = content.length > 600;
-    // 预览按渲染后的块高度截断，以免从中间切断 Markdown 链接并露出路径。
-    const body = long ? `<div class="message-preview markdown" aria-hidden="true">${markdown(content)}</div>${disclosure(`message:${message.id}`, esc(t("readMore")), `<div class="markdown message-full">${markdown(content)}</div>`, "message-more")}`
-      : `<div class="markdown">${markdown(content)}</div>`;
-    return `<article class="bubble from-${sender}" data-scroll-anchor="message:${esc(message.id)}">
-      <header><strong>${esc(t(message.sender))}</strong><span>${esc(t(message.kind))} · ${esc(t("round", message.round))}</span><time>${esc(fmt.date(message.createdAt))}</time></header>${body}</article>`;
+/** 根据双语进展正文识别阶段。无关键词时用同轮序号给出起步或普通进展。 */
+function workerPhase(content, step) {
+  if (/测试|验证|语法|自检|\b(?:tests?|testing|verif\w*|syntax|lint\w*)\b/i.test(content)) return "timelineCheck";
+  if (/修改|实现|新增|重构|\b(?:implement\w*|edit\w*|refactor\w*|modif\w*|added)\b/i.test(content)) return "timelineImplement";
+  if (/方案|计划|分析|\b(?:plans?|planning|analy[sz]\w*|approach)\b/i.test(content)) return "timelinePlan";
+  return step === 1 ? "timelineSurvey" : "timelineProgress";
+}
+
+/** 沿服务端的同轮消息顺序标记交卷。反馈、下一轮或任务终态可确认该轮已结束。 */
+function timelineEntries(task, messages) {
+  const lastWorker = new Map();
+  const lastFeedback = new Map();
+  const steps = new Map();
+  let latestRound = task.currentRound || 1;
+  // 1. 索引各轮的末条汇报和反馈，运行中的末条进展仍保留原阶段。
+  messages.forEach(({ sender, kind, round }, index) => {
+    latestRound = Math.max(latestRound, round);
+    if (sender === "worker") lastWorker.set(round, index);
+    if (kind === "feedback") lastFeedback.set(round, index);
+  });
+  // 2. 为每条消息确定里程碑或阶段。用历史消息作为完整正文和复制来源。
+  const entries = messages.map((message, index) => {
+    const { sender, kind, round, content } = message;
+    if (sender === "orchestrator" && kind === "brief") return { ...message, stage: "brief" };
+    if (kind === "feedback") return { ...message, stage: "feedback" };
+    if (sender === "human") return { ...message, stage: "human" };
+    if (sender !== "worker") return { ...message, stage: "other" };
+    const step = (steps.get(round) ?? 0) + 1;
+    steps.set(round, step);
+    const completed = round < latestRound || (lastFeedback.get(round) ?? -1) > index || summarizedStatuses.has(task.status);
+    if (completed && lastWorker.get(round) === index) return { ...message, stage: "final" };
+    return { ...message, stage: "worker", step, phase: workerPhase(content, step) };
+  });
+  // 3. 验收摘要有新内容时追加收尾节点，避免同一份交卷正文重复出现。
+  if (task.status === "done" && task.lastSummary?.trim() &&
+      task.lastSummary.trim() !== messages.findLast(({ sender }) => sender === "worker")?.content?.trim()) {
+    entries.push({ id: task.id, round: latestRound, stage: "accepted", content: task.lastSummary, createdAt: task.finishedAt || task.updatedAt });
+  }
+  return entries;
+}
+
+/** 同日只显示时分，跨日补上月日。无有效时间的历史节点显示占位符。 */
+function timelineClock(value, taskDate) {
+  const date = new Date(value || "");
+  if (!Number.isFinite(date.getTime())) return "—";
+  const pad = (number) => String(number).padStart(2, "0");
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return date.toDateString() === taskDate.toDateString() ? time : `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${time}`;
+}
+
+/** 相邻节点的耗时以分钟为主，快速进展用秒表示。筛选后仍保留原始间隔。 */
+function timelineIncrement(current, previous) {
+  const seconds = Math.floor((Date.parse(current) - Date.parse(previous)) / 1000);
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60) return `+${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ""}`;
+  return minutes ? `+${minutes}m` : `+${seconds}s`;
+}
+
+/** 渲染单条节点。仅派单默认收起，交卷和验收保留完整 Markdown。 */
+function timelineCard({ t, taskDate }, entry, increment) {
+  const { id, round, stage, phase, step, content, createdAt } = entry;
+  const labels = {
+    brief: "timelineBrief", final: "timelineFinal", feedback: "timelineFeedback",
+    human: "timelineHuman", accepted: "timelineAccepted", other: "timelineOther",
+  };
+  const label = stage === "worker" ? t("timelineStage", step, t(phase)) : t(labels[stage], round);
+  const full = `<div class="markdown">${markdown(content)}</div>`;
+  let body = full;
+  if (stage === "brief") {
+    const line = String(content ?? "").split(/\r?\n/).find((value) => value.trim() && !/^\s*```/.test(value)) ?? "";
+    const preview = inlineMarkdown(line.replace(/^\s*(?:#{1,6}\s+|[-*]\s+|>\s*)/, ""));
+    const summary = `<span class="timeline-preview">${preview}</span><span class="timeline-brief-expand">${esc(t("timelineExpand"))}</span><span class="timeline-brief-collapse">${esc(t("timelineCollapse"))}</span>`;
+    body = disclosure(`timeline:brief:${id}`, summary, full, "timeline-brief");
+  }
+  const copy = button(stage === "accepted" ? "copy-summary" : "copy-message", t("copyMessage"), {
+    id, symbol: "copy", iconOnly: true, kind: "ghost timeline-copy",
+  });
+  return `<li class="timeline-node is-${stage}${phase ? ` phase-${phase}` : ""}${stage === "final" ? " is-milestone-final" : ""}">
+    <article class="timeline-card" data-scroll-anchor="message:${esc(id)}">
+      <header class="timeline-card-head"><span class="badge timeline-stage">${esc(label)}</span>
+        ${["brief", "worker"].includes(stage) ? `<span class="timeline-round">${esc(t("round", round))}</span>` : ""}
+        <div class="timeline-meta"><time datetime="${esc(createdAt)}">${esc(timelineClock(createdAt, taskDate))}</time>
+          ${increment ? `<span class="timeline-increment">${esc(increment)}</span>` : ""}${copy}</div>
+      </header>${body}
+    </article></li>`;
+}
+
+/** 顶部统计总进展与首末耗时，胶囊按交卷或轮次筛选时间轴。 */
+function timelineView({ t, snapshot, ui, fmt }) {
+  const task = snapshot.selectedTask;
+  const messages = snapshot.messages ?? [];
+  const entries = timelineEntries(task, messages);
+  const rounds = [...new Set(entries.map(({ round }) => round))].sort((a, b) => a - b);
+  const filters = [["all", t("all")], ["final", t("timelineOnlyFinal")]];
+  if (rounds.length > 1) filters.push(...rounds.map((round) => [String(round), t("round", round)]));
+  const filter = filters.some(([id]) => id === ui.timelineFilter) ? ui.timelineFilter : "all";
+  const minutes = Math.floor((Date.parse(messages.at(-1)?.createdAt) - Date.parse(messages[0]?.createdAt)) / 60_000);
+  const duration = !Number.isFinite(minutes) || minutes < 1 ? t("timelineUnderMinute") : t("timelineMinutes", fmt.number(minutes));
+  const taskDate = new Date(task.createdAt || entries[0]?.createdAt || "");
+  const rows = entries.flatMap((entry, index) => {
+    const matches = filter === "all" || (filter === "final" ? entry.stage === "final" : String(entry.round) === filter);
+    return matches ? [timelineCard({ t, taskDate }, entry, timelineIncrement(entry.createdAt, entries[index - 1]?.createdAt))] : [];
   }).join("");
-  return `<div class="conversation">
-    <div class="view-scroll message-list" data-scroll-key="chat:${esc(id)}">${rows || `<div class="card">${empty(t("empty"))}</div>`}</div>
-    <form class="note-form" data-form="note" data-id="${esc(id)}"><textarea name="content" data-focus-key="note:${esc(id)}" aria-label="${esc(t("notePlaceholder"))}" placeholder="${esc(t("notePlaceholder"))}" required maxlength="30000" rows="2">${esc(ui.notes.get(id))}</textarea>
-      <button type="submit" class="button primary" ${busy("task-write") ? "disabled" : ""}>${icon("send", 16)}${esc(t("sendNote"))}</button>
-    </form>
+  return `<div class="view-scroll timeline-scroll" data-scroll-key="timeline:${esc(task.id)}">
+    <div class="timeline-toolbar">
+      <div class="pills" role="group" aria-label="${esc(t("timelineFilters"))}">${filters.map(([id, label]) =>
+        button("timeline-filter", label, { id, kind: "pill", pressed: id === filter })).join("")}</div>
+      <span class="timeline-stats">${esc(entries.length ? t("timelineStats", fmt.number(entries.length), duration) : t("timelineCount", 0))}</span>
+    </div>
+    ${rows ? `<ol class="timeline-stream">${rows}</ol>` : `<div class="card">${empty(t(entries.length ? "emptyFilter" : "empty"))}</div>`}
   </div>`;
 }

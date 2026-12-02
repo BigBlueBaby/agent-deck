@@ -7,7 +7,7 @@ export function inspector(ctx, compact = false) {
   const metrics = snapshot.selectedTaskMetrics;
   const changes = snapshot.fileChanges ?? [];
   const [added, removed] = changes.reduce(([a, r], row) => [a + row.addedLines, r + row.removedLines], [0, 0]);
-  const codex = metrics?.codex ?? ledgerTelemetry(metrics?.usage);
+  const codex = mergeTelemetry(metrics?.codex, ledgerTelemetry(metrics?.usage));
   const model = [task.model, task.reasoningEffort].filter(Boolean).join(" × ");
   const rationale = task.routingReason?.split(" · ").map((part) => t(part)).join(" · ");
   const show = (value) => esc(value || "—");
@@ -28,12 +28,20 @@ export function inspector(ctx, compact = false) {
   return `<aside class="card inspector-wide"><h2>${icon("info", 17)}${esc(t("inspector"))}</h2>${body}</aside>`;
 }
 
-/** 无 Codex 线程遥测时汇总该工单各轮账本，所有轮次都缺失的额度保持空值。 */
+/** 逐项用工单账本补齐线程遥测缺项，保留实测的零值。 */
+function mergeTelemetry(codex, ledger) {
+  if (!codex || !ledger) return codex ?? ledger;
+  const merged = { ...codex };
+  for (const [key, value] of Object.entries(ledger)) merged[key] ??= value;
+  return merged;
+}
+
+/** 汇总该工单各轮账本，所有轮次都缺失的额度保持空值。 */
 function ledgerTelemetry(runs) {
   if (!runs?.length) return null;
   const columns = {
     turns: "turns_count", toolCalls: "tool_calls_count", inputTokens: "input_tokens",
-    cachedInputTokens: "cached_input_tokens", outputTokens: "output_tokens",
+    cachedInputTokens: "cached_input_tokens", outputTokens: "output_tokens", reasoningTokens: "reasoning_tokens",
     primaryDelta: "primary_quota_delta", secondaryDelta: "secondary_quota_delta",
   };
   return Object.fromEntries(Object.entries(columns).map(([key, column]) => {
@@ -42,13 +50,13 @@ function ledgerTelemetry(runs) {
   }));
 }
 
-/** 缓存率按缓存输入除以总输入计算；额度增量仅在存在可观察数值时展示。 */
+/** 缓存率按缓存输入除以总输入计算，执行器额度缺项使用账本同款占位。 */
 function side({ t, fmt }, name, metric) {
   const entries = metric ? [
     [t("turns"), fmt.number(metric.turns)], [t("toolCalls"), fmt.number(metric.toolCalls)],
     [t("input"), fmt.number(metric.inputTokens)], [t("output"), fmt.number(metric.outputTokens)],
     [t("cache"), fmt.percent(metric.inputTokens > 0 && metric.cachedInputTokens != null ? metric.cachedInputTokens / metric.inputTokens * 100 : null)],
-    ...(metric.primaryDelta != null || metric.secondaryDelta != null
+    ...("primaryDelta" in metric || "secondaryDelta" in metric
       ? [[t("quotaDeltaShort"), `${fmt.percent(metric.primaryDelta)} / ${fmt.percent(metric.secondaryDelta)}`]] : []),
   ] : null;
   const rows = entries ? facts(entries) : `<p class="muted">${esc(t("noTelemetry"))}</p>`;

@@ -544,8 +544,9 @@ export class DeckDb {
     );
   }
 
+  /** 按入账时间还原工单各轮，同一时刻使用旧库也有的 SQLite 行号定序。 */
   listUsageByTask(taskId) {
-    return this.db.prepare("SELECT * FROM usage_ledger WHERE task_id = ? ORDER BY id ASC").all(taskId);
+    return this.db.prepare("SELECT * FROM usage_ledger WHERE task_id = ? ORDER BY created_at ASC, rowid ASC").all(taskId);
   }
 
   backfillHistoricalTelemetry(readCodexThreadTelemetry) {
@@ -591,6 +592,7 @@ export class DeckDb {
     }
   }
 
+  /** 汇总已入账的轮次。额度缺失保留为空，最近轮次按时间及行号倒序。 */
   getUsageSummary() {
     const totalRow = this.db.prepare(`
       SELECT COUNT(*) AS runs,
@@ -624,8 +626,8 @@ export class DeckDb {
              COALESCE(SUM(input_tokens), 0) AS input_tokens,
              COALESCE(SUM(cached_input_tokens), 0) AS cached_input_tokens,
              COALESCE(SUM(output_tokens), 0) AS output_tokens,
-             COALESCE(SUM(primary_quota_delta), 0) AS primary_quota_delta,
-             COALESCE(SUM(secondary_quota_delta), 0) AS secondary_quota_delta,
+             SUM(primary_quota_delta) AS primary_quota_delta,
+             SUM(secondary_quota_delta) AS secondary_quota_delta,
              COALESCE(SUM(duration_ms), 0) AS duration_ms
       FROM usage_ledger
       GROUP BY model, reasoning_effort, engine, profile
@@ -636,7 +638,7 @@ export class DeckDb {
       SELECT u.*, t.title AS task_title
       FROM usage_ledger u
       LEFT JOIN tasks t ON t.id = u.task_id
-      ORDER BY u.id DESC
+      ORDER BY u.created_at DESC, u.rowid DESC
       LIMIT 20
     `).all();
 
@@ -674,8 +676,8 @@ export class DeckDb {
         inputTokens: Number(r.input_tokens || 0),
         cachedInputTokens: Number(r.cached_input_tokens || 0),
         outputTokens: Number(r.output_tokens || 0),
-        primaryQuotaDelta: Number(r.primary_quota_delta || 0),
-        secondaryQuotaDelta: Number(r.secondary_quota_delta || 0),
+        primaryQuotaDelta: r.primary_quota_delta == null ? null : Number(r.primary_quota_delta),
+        secondaryQuotaDelta: r.secondary_quota_delta == null ? null : Number(r.secondary_quota_delta),
         durationMs: Number(r.duration_ms || 0),
       })),
       recent: recent.map((r) => ({

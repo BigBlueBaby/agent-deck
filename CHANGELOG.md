@@ -4,6 +4,49 @@
 
 ---
 
+## [v2.4.0] - 2026-12-02
+
+### 中文更新说明
+
+#### ✨ 核心体验亮点升级
+- **全新「执行脉络（Timeline）」亮点视图（取代旧版对话与冗余人工批注）**：
+  - 移除无用且占空间的底部「人工批注」输入框，将对话页彻底重塑为 **左对齐垂直时间轴**；
+  - 智能区分每条消息的角色与执行阶段，彻底告别满屏千篇一律的「执行器 汇报 · 第 1 轮」：自动识别 **Antigravity 派单（默认 2 行折叠预览）**、**接单勘察 / 方案梳理 / 代码实现 / 自检核对**、**第 N 轮交卷总结（高亮展开）**、**主控返工** 与 **主控验收结单**；
+  - 每步自动标注紧凑时刻与 **相对耗时增量（如 `+2m`、`+16m`）**，顶部支持按轮次/仅看交卷总结快速筛选，每张卡片支持悬停一键复制单条结论。
+- **高对比度品牌图标升级（18px 小尺寸锐利清晰）**：
+  - 重绘 `assets/logo.svg` 与侧栏矢量徽标为高对比度 **航空钴蓝 + 纯白双层甲板** 造型，彻底解决在 Antigravity 插件栏缩小至 18px 时深色重叠模糊的问题，亮/暗主题均一眼辨识。
+- **Magpie 级克制清爽交互（去满屏 `?` 问号 + 杜绝重复废话提示）**：
+  - 移除全站侵占视觉空间的 `?` 问号圆圈；普通文字按钮不再弹出与按钮文字一模一样的无意义提示；
+  - 将真正有增量价值的**大白话实操解释**直接挂载到控件与设置行上，界面极致干净，鼠标移入才优雅浮现。
+
+#### 🔧 数据一致性与导航修复
+- **彻底修复历史消耗账本与工单双端用量不一致与排序倒置**：
+  - 修复旧库迁移后 `usage_ledger.id IS NULL` 导致「最近轮次」把 12 月最新记录排在 11 月旧记录下面的倒置 Bug（改为严格按 `created_at DESC, rowid DESC` 排序）；
+  - 修复跨 5h/7d 额度窗口重置时增量丢失成 `—`、而汇总账本用 `COALESCE(..., 0)` 虚构为 `0%` 的统计矛盾；工单检查器自动合并 rollout 遥测与账本记录，三处口径 100% 统一；
+  - **历史消耗账本支持点击直跳工单**：点击「最近轮次」中的任意工单名称即可直接跳转至工单台并定位该工单。
+
+---
+
+### English Release Notes
+
+#### ✨ Highlights
+- **New Execution Timeline View (Replacing Legacy Chat & Unused Human Note Form)**:
+  - Removed the unused bottom human-note form and redesigned the tab into a clean **left-aligned vertical timeline**;
+  - Intelligently labels every milestone instead of repeating generic "Worker Report · Round 1": **Antigravity Dispatch** (compact 2-line collapsible preview), **Discovery / Planning / Implementation / Verification**, highlighted **Round Summary**, **Lead Feedback**, and **Final Acceptance**;
+  - Displays compact timestamps, **relative elapsed offsets (`+2m`, `+16m`)**, quick round/summary filter pills, and 1-click per-card copy.
+- **High-Contrast 18px-Sharp Brand Icon**:
+  - Redesigned `assets/logo.svg` and inline brand mark with bold pure-white layered deck geometry on luminous cobalt — crisp and unmistakable at 18px in both light and dark Antigravity plugin sidebars.
+- **Clutter-Free Hover Explanations (Zero `?` Icons, Zero Redundant Tooltips)**:
+  - Removed all intrusive `?` badges and eliminated tooltips that merely repeated visible button/label text; plain-language guidance now appears cleanly on hover directly from each control.
+
+#### 🔧 Fixes
+- **Usage Ledger Consistency, Ordering & Click-to-Open Navigation**:
+  - Fixed inverted sorting in Recent Runs on migrated SQLite databases (`id IS NULL`) by ordering strictly by `created_at DESC, rowid DESC`;
+  - Fixed `5h / 7d` quota discrepancies across window resets and removed artificial `COALESCE(..., 0)` zeros in model summaries so Inspector, Recent Runs, and Model Summaries always agree 100%;
+  - Made every task title in **Recent Runs** clickable to jump straight to that work order in **Tasks**.
+
+---
+
 ## [v2.3.0] - 2026-12-02
 
 ### 中文更新说明

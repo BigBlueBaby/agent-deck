@@ -5,7 +5,7 @@
  * 2. 顶层三视图彻底解耦：进入「策略与用量」和「执行器与设置」后，绝不显示无关的左侧工单栏；
  * 3. 工单台左侧栏支持鼠标拖拽调宽并触发 ui_save_config 持久化、支持一键折叠/展开；
  * 4. 时间轴最新置顶、连续检索/读文件自动折叠微组、下拉阅读新动态插入顶部绝不跳顶；
- * 5. 全交互点击（工单 3 子页、Diff 展开、人工批注、三模式切换、一键体检 + Magpie 模型勾选保存、中英双语切换）零 JS 异常；
+ * 5. 执行脉络筛选与复制、账本跳转、设置悬停、Diff 展开和中英切换零 JS 异常；
  * 6. 自动输出深色与浅色多视口真实截图至 test-screenshots/ 供逐图审验。
  *
  * @author AgentDeck Contributors
@@ -38,6 +38,7 @@ function findBrowser() {
 
 function buildMockData() {
   const now = new Date().toISOString();
+  const timelineAt = (minute) => new Date(Date.parse(now) - (25 - minute) * 60_000).toISOString();
   const task1 = {
     id: "task_v2_1",
     title: "Refactor multi-provider routing engine and visual inspector for AgentDeck v2.0",
@@ -53,12 +54,12 @@ function buildMockData() {
     sandbox: "workspace-write",
     repoPath: "/workspace/acme-app",
     branchName: "main",
-    currentRound: 1,
+    currentRound: 2,
     maxRounds: 2,
     lastSummary: "Completed 4 files with zero lint warnings. Ready for final build verification.",
     lastError: "",
     codexThreadId: "thread_v2_1",
-    createdAt: new Date(Date.now() - 180_000).toISOString(),
+    createdAt: timelineAt(0),
     updatedAt: now,
     finishedAt: "",
   };
@@ -71,6 +72,9 @@ function buildMockData() {
     reasoningEffort: "max",
     provider: "magpie",
     profile: "magpie-fast",
+    currentRound: 1,
+    lastSummary: "Accepted after reviewing the audit findings.",
+    createdAt: new Date(Date.parse(now) - 86_400_000).toISOString(),
     finishedAt: now,
     updatedAt: new Date(Date.now() - 3600_000).toISOString(),
   };
@@ -102,11 +106,10 @@ function buildMockData() {
       antigravity: { model: "Gemini 4 Neon", turns: 18, toolCalls: 42, inputTokens: 128000, cachedInputTokens: 96000, outputTokens: 12400 },
       codex: {
         model: "gpt-6.2-sol", effort: "high",
-        turns: 14, toolCalls: 19, inputTokens: 840000, cachedInputTokens: 798000,
-        outputTokens: 8420, reasoningTokens: 2100,
-        primaryAfter: 32, primaryDelta: 8, secondaryAfter: 32, secondaryDelta: 2,
+        turns: null, inputTokens: 840000, cachedInputTokens: 798000,
+        reasoningTokens: 2100, primaryAfter: 32, primaryDelta: null, secondaryAfter: 32, secondaryDelta: 2,
       },
-      usage: [],
+      usage: [{ turns_count: 14, tool_calls_count: 19, input_tokens: 840000, output_tokens: 8420, primary_quota_delta: 8, secondary_quota_delta: 2 }],
     },
     quotaOverview: {
       codex: {
@@ -153,8 +156,14 @@ function buildMockData() {
       { id: "strict-review", nameZh: "严格只读审计", nameEn: "Strict Read-Only Audit", descriptionZh: "禁止修改工作区文件，仅输出带文件与行号证据的问题清单", descriptionEn: "Zero file edits; evidence-backed audit findings only", ruleCount: 3 },
     ],
     messages: [
-      { id: "m1", round: 1, sender: "orchestrator", kind: "brief", content: "Refactor router and server for multi-provider support.", createdAt: new Date(Date.now() - 170_000).toISOString() },
-      { id: "m2", round: 1, sender: "worker", kind: "message", content: "Done. Updated `src/core/router.mjs` and `src/server.mjs`.", createdAt: now },
+      { id: "m1", round: 1, sender: "orchestrator", kind: "brief", content: "梳理多渠道调度入口，把同一份执行结果展示在工单台和历史账本中。\n\n仅允许编辑指定路径。", createdAt: timelineAt(0) },
+      { id: "m2", round: 1, sender: "worker", kind: "message", content: "已读取工单和现有入口。", createdAt: timelineAt(2) },
+      { id: "m3", round: 1, sender: "worker", kind: "message", content: "修改路由并新增账本入口。", createdAt: timelineAt(6) },
+      { id: "m4", round: 1, sender: "worker", kind: "message", content: "语法检查完成，已核对额度汇总。", createdAt: timelineAt(9) },
+      { id: "m5", round: 1, sender: "worker", kind: "message", content: "第一轮已交付，等待确认。", createdAt: timelineAt(11) },
+      { id: "m6", round: 1, sender: "human", kind: "note", content: "旧工单的人工记录。", createdAt: timelineAt(12) },
+      { id: "m7", round: 2, sender: "orchestrator", kind: "feedback", content: "请补老库里的空值验证。", createdAt: timelineAt(15) },
+      { id: "m8", round: 2, sender: "worker", kind: "message", content: task1.lastSummary, createdAt: now },
     ],
     events,
     fileChanges: [
@@ -166,9 +175,12 @@ function buildMockData() {
       total: { runs: 2, inputTokens: 840000, cachedInputTokens: 798000, netInputTokens: 42000, outputTokens: 8420, cacheHitRate: 95.0, durationMs: 145000 },
       byModelEffort: [
         { model: "gpt-6.2-sol", reasoningEffort: "high", engine: "codex-plus", profile: "plus-high", runs: 1, turnsCount: 14, toolCallsCount: 19, inputTokens: 840000, cachedInputTokens: 798000, outputTokens: 8420, primaryQuotaDelta: 8, secondaryQuotaDelta: 2 },
-        { model: "auto/deepseek-v4.1-flash", reasoningEffort: "max", engine: "magpie-free", profile: "magpie-fast", runs: 1, turnsCount: 12, toolCallsCount: 20, inputTokens: 320000, cachedInputTokens: 280000, outputTokens: 6100, primaryQuotaDelta: 0, secondaryQuotaDelta: 0 },
+        { model: "auto/deepseek-v4.1-flash", reasoningEffort: "max", engine: "magpie-free", profile: "magpie-fast", runs: 1, turnsCount: 12, toolCallsCount: 20, inputTokens: 320000, cachedInputTokens: 280000, outputTokens: 6100, primaryQuotaDelta: null, secondaryQuotaDelta: null },
       ],
-      recent: [{ createdAt: now, taskTitle: task1.title, round: 1, model: "gpt-6.2-sol", reasoningEffort: "high", turnsCount: 14, toolCallsCount: 19, primaryQuotaDelta: 8, secondaryQuotaDelta: 2, inputTokens: 840000, cachedInputTokens: 798000, outputTokens: 8420, durationMs: 145000 }],
+      recent: [
+        { taskId: task2.id, taskTitle: task2.title, createdAt: now, round: 1, model: task2.model, reasoningEffort: "max", inputTokens: 320000, outputTokens: 6100, primaryQuotaDelta: null, secondaryQuotaDelta: null },
+        { taskId: task1.id, taskTitle: task1.title, createdAt: now, round: 2, model: task1.model, reasoningEffort: "high", inputTokens: 840000, outputTokens: 8420, primaryQuotaDelta: 8, secondaryQuotaDelta: 2 },
+      ],
     },
   };
 
@@ -201,7 +213,8 @@ function buildMockData() {
     custom: [{ id: "openrouter_1", reachable: true, latencyMs: 142, modelCount: 24 }],
   };
 
-  return { snapshot, environmentStatus };
+  const closedTimeline = [{ id: "m9", round: 1, sender: "worker", kind: "message", content: "Audit findings supplied.", createdAt: timelineAt(23) }];
+  return { snapshot, environmentStatus, closedTimeline };
 }
 
 function buildHarness(appUrl, dataJson) {
@@ -269,7 +282,16 @@ window.addEventListener("message", (evt) => {
       sc.generatedAt = new Date().toISOString();
       if (args.taskId && !args.followLatest) {
         const found = sc.tasks.find(t => t.id === args.taskId);
-        if (found) { sc.selectedTaskId = found.id; sc.selectedTask = found; }
+        if (found) {
+          sc.selectedTaskId = found.id;
+          sc.selectedTask = found;
+          if (found.id !== hostState.snapshot.selectedTaskId) {
+            sc.messages = structuredClone(data.closedTimeline);
+            sc.events = [];
+            sc.fileChanges = [];
+            sc.selectedTaskMetrics = null;
+          }
+        }
       }
     } else if (name === "ui_get_file_diff") {
       sc = { id: args.changeId, filePath: "src/core/router.mjs", diffText: "@@ -1,2 +1,3 @@\\n-oldLine\\n+newLine" };
@@ -291,9 +313,6 @@ window.addEventListener("message", (evt) => {
       sc = { reachable: true, latencyMs: 95, modelCount: 18, discoveredModels: ["demo/a", "demo/b"] };
     } else if (name === "ui_sync_model_policy") {
       hostState.snapshot.modelPolicy.localSyncedAt = new Date().toISOString();
-      sc = structuredClone(hostState.snapshot);
-    } else if (name === "ui_add_human_note") {
-      hostState.snapshot.messages.push({ id: "m_new_" + Date.now(), round: 1, sender: "human", kind: "note", content: args.content, createdAt: new Date().toISOString() });
       sc = structuredClone(hostState.snapshot);
     } else if (name === "ui_check_update") {
       hostState.snapshot.updateStatus = {
@@ -430,10 +449,48 @@ async function main() {
       await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
     };
 
+    /** 直接悬停实际控件，核对气泡有额外内容且留在视口内。 */
+    const assertHoverTip = async (selector) => {
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+      const point = await evalFrame(`
+        const trigger = doc.querySelector(${JSON.stringify(selector)});
+        trigger.scrollIntoView({ block: "center" });
+        return new Promise(resolve => requestAnimationFrame(() => {
+          const rect = trigger.getBoundingClientRect();
+          resolve({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+        }));
+      `);
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+      const tip = await evalFrame(`
+        const trigger = doc.querySelector(${JSON.stringify(selector)});
+        const tooltip = doc.querySelector('#deck-tooltip');
+        const rect = tooltip.getBoundingClientRect();
+        return { visible: tooltip.getAttribute('aria-hidden') === 'false', text: tooltip.textContent,
+          expected: trigger.dataset.tip, label: trigger.innerText.trim(),
+          within: rect.left >= 0 && rect.right <= doc.documentElement.clientWidth
+            && rect.top >= 0 && rect.bottom <= doc.documentElement.clientHeight };
+      `);
+      assert.ok(tip.visible && tip.within && tip.text && tip.text === tip.expected && tip.text !== tip.label,
+        `${selector} 悬停应显示有增量信息的气泡：${JSON.stringify(tip)}`);
+    };
+
+    /** 禁止问号按钮与把可见文字重复作为气泡。 */
+    const assertTipHygiene = async (view) => {
+      const { questions, duplicates } = await evalFrame(`
+        const normalize = value => value.trim().replace(/\\s+/g, ' ');
+        return { questions: doc.querySelectorAll('.tip-trigger').length,
+          duplicates: [...doc.querySelectorAll('[data-tip]')].filter(node =>
+            normalize(node.dataset.tip) === normalize(node.innerText || node.textContent)
+          ).map(node => node.dataset.tip) };
+      `);
+      assert.equal(questions, 0, `${view} 不应出现问号图标`);
+      assert.deepEqual(duplicates, [], `${view} 不应重复可见文字`);
+    };
+
     const assertNoHorizontalOverflow = async (label) => {
       const overflows = await evalFrame(`
         const bad = [];
-        const candidates = [doc.documentElement, doc.body, ...doc.querySelectorAll("aside, .task-sidebar, .task-list, nav, .rail, header, .view-header, .shell, .workspace, .task-detail, .global-view, .view-scroll, .global-grid, .panel, .setting-row, .presets, .quota-rings, .update-channel-form, .update-dialog[open], .update-dialog[open] .update-dialog-foot")];
+        const candidates = [doc.documentElement, doc.body, ...doc.querySelectorAll("aside, .task-sidebar, .task-list, nav, .rail, header, .view-header, .shell, .workspace, .task-detail, .global-view, .view-scroll, .global-grid, .panel, .setting-row, .presets, .quota-rings, .responsive-table, .timeline-toolbar, .timeline-stream, .timeline-card, .timeline-card .markdown, .update-channel-form, .update-dialog[open], .update-dialog[open] .update-dialog-foot")];
         for (const el of candidates) {
           const st = getComputedStyle(el);
           if (st.display === "none" || el.clientWidth === 0) continue;
@@ -468,6 +525,10 @@ async function main() {
     assert.ok(init.hasResizer, "缺少可拖拽侧栏分割线 [data-resizer=sidebar]");
     assert.ok(init.hasInspector, "1440px 宽屏应显示右侧工单检查器 .inspector-wide");
     assert.equal(init.hasTopPicker, false, "宽屏展开侧栏时顶栏不应重复出现工单下拉选择器");
+    const workerMetrics = await evalFrame(`return [...doc.querySelectorAll('.inspector-wide .metric-side:last-child dd')].map(cell => cell.textContent);`);
+    assert.deepEqual(workerMetrics, ["14", "19", "840,000", "8,420", "95%", "8% / 2%"], "线程遥测缺失字段从账本按字段回填");
+    assert.equal(await evalFrame(`return doc.querySelector('.task-header [data-id="changes"]').hasAttribute('data-tip');`), false,
+      "查看改动按钮应省略重复的气泡");
     await assertNoHorizontalOverflow("1440px-tasks");
     await shot("1440-tasks-light.png");
 
@@ -495,7 +556,7 @@ async function main() {
     const scrollAfter = await evalFrame(`return doc.querySelector('[data-scroll-key^="activity:"]').scrollTop;`);
     assert.ok(scrollAfter >= scrollBefore - 5, `新动态插入顶部不应把用户弹回顶部：before=${scrollBefore}, after=${scrollAfter}`);
 
-    // 3b. 验证工单子页切换（改动 + Diff 展开、对话 + 批注）
+    // 3b. 验证工单子页切换、阶段识别、派单折叠、筛选与单条复制。
     await evalFrame(`doc.querySelector('[data-action="tab"][data-id="changes"]').click();`);
     await sleep(250);
     await evalFrame(`doc.querySelector('details.file-row summary')?.click();`);
@@ -504,9 +565,53 @@ async function main() {
     assert.ok(diffLoaded, "展开文件改动后应懒加载并显示 Diff 内容");
 
     await evalFrame(`doc.querySelector('[data-action="tab"][data-id="conversation"]').click();`);
-    await sleep(250);
-    const hasNoteForm = await evalFrame(`return Boolean(doc.querySelector('form[data-form="note"]'));`);
-    assert.ok(hasNoteForm, "对话页应显示人工批注表单");
+    const timeline = await evalFrame(`
+      const brief = doc.querySelector('.timeline-brief');
+      return { noteForms: doc.querySelectorAll('form[data-form="note"]').length,
+        tab: doc.querySelector('[data-action="tab"][data-id="conversation"]').innerText,
+        labels: [...doc.querySelectorAll('.timeline-stage')].map(node => node.textContent),
+        filters: [...doc.querySelectorAll('[data-action="timeline-filter"]')].map(node => node.dataset.id),
+        stats: doc.querySelector('.timeline-stats').textContent, briefOpen: brief.open,
+        firstDelta: doc.querySelector('.timeline-increment').textContent,
+        previewLines: getComputedStyle(brief.querySelector('.timeline-preview')).webkitLineClamp,
+        fullFinals: [...doc.querySelectorAll('.is-milestone-final .markdown')].map(node => node.innerText) };
+    `);
+    assert.equal(timeline.noteForms, 0, "执行脉络不再显示人工批注表单");
+    assert.match(timeline.tab, /执行脉络\s*8/);
+    assert.deepEqual(timeline.labels, [
+      "Antigravity 派单", "阶段 1 · 接单勘察", "阶段 2 · 代码实现", "阶段 3 · 自检核对",
+      "第 1 轮交卷总结", "人工记录", "主控返工 · 第 2 轮", "第 2 轮交卷总结",
+    ]);
+    assert.deepEqual(timeline.filters, ["all", "final", "1", "2"]);
+    assert.equal(timeline.stats, "共 8 条进展 · 耗时 25 分钟");
+    assert.equal(timeline.firstDelta, "+2m");
+    assert.equal(timeline.briefOpen, false);
+    assert.equal(timeline.previewLines, "2");
+    assert.equal(timeline.fullFinals.length, 2);
+    assert.match(timeline.fullFinals[1], /Ready for final build verification/);
+    await assertNoHorizontalOverflow("1440px-timeline");
+    await shot("1440-timeline-light.png");
+    await evalFrame(`doc.querySelector('.timeline-brief summary').click();`);
+    assert.ok(await evalFrame(`return doc.querySelector('.timeline-brief[open] .markdown').innerText.includes('仅允许编辑指定路径');`));
+    await evalFrame(`
+      doc.querySelector('.timeline-brief summary').click();
+      doc.querySelector('[data-action="timeline-filter"][data-id="final"]').click();
+    `);
+    assert.deepEqual(await evalFrame(`return [...doc.querySelectorAll('.timeline-node')].map(row => row.classList.contains('is-milestone-final'));`), [true, true]);
+    assert.deepEqual(await evalFrame(`return [...doc.querySelectorAll('.timeline-increment')].map(node => node.textContent);`), ["+2m", "+10m"]);
+    await evalFrame(`doc.querySelector('[data-action="timeline-filter"][data-id="2"]').click();`);
+    assert.equal(await evalFrame(`return doc.querySelectorAll('.timeline-node').length;`), 2);
+    await evalFrame(`
+      Object.defineProperty(doc.defaultView.navigator, 'clipboard', { configurable: true, value: {
+        writeText: async text => { doc.defaultView.__timelineCopy = text; },
+      } });
+    `);
+    await clickFrame('[data-action="copy-message"][data-id="m8"]');
+    assert.equal(await evalFrame(`return doc.defaultView.__timelineCopy;`), "Completed 4 files with zero lint warnings. Ready for final build verification.");
+    await evalFrame(`
+      delete doc.defaultView.navigator.clipboard;
+      doc.querySelector('[data-action="timeline-filter"][data-id="all"]').click();
+    `);
 
     // 4. 切到「策略与用量」全局页：强制断言绝不渲染左侧工单栏、触发实时刷新、默认展示剩余额度且可切换已用！
     await evalFrame(`doc.querySelector('[data-action="view"][data-id="routing"]').click();`);
@@ -529,6 +634,11 @@ async function main() {
     assert.equal(ringCheck.primary, "68", "默认仪表显示剩余 68%");
     assert.ok(ringCheck.resets, "保留两窗口精确重置时刻");
     assert.ok(routingCheck.text.includes("54.9") && routingCheck.text.includes("$0.56"), "Parallax 矩阵应展示真实能力分与成本");
+    await assertTipHygiene("策略与用量");
+    await assertHoverTip('[data-action="quota-mode"][data-id="balanced"]');
+    await assertHoverTip(".quota-rings .quota-meter:nth-child(1)");
+    await assertHoverTip(".quota-rings .quota-meter:nth-child(2)");
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
     await evalFrame(`doc.querySelector('[data-action="quota-display"]').click();`);
     await sleep(250);
     const usedText = await evalFrame(`return doc.body.innerText;`);
@@ -544,6 +654,42 @@ async function main() {
     await sleep(250);
     await assertNoHorizontalOverflow("1440px-routing");
     await shot("1440-routing-light.png");
+
+    // 4a. 账本汇总与明细中的空窗口都用占位符，点历史工单标题直接选中。
+    const ledger = await evalFrame(`
+      doc.querySelector('.recent-runs summary').click();
+      const quota = row => [...row.cells].slice(-2).map(cell => cell.textContent.trim());
+      return { unmeasuredSummary: quota(doc.querySelector('.ledger-table tbody tr:last-child')),
+        unmeasuredRun: quota(doc.querySelector('.recent-table tbody tr:first-child')) };
+    `);
+    assert.deepEqual(ledger.unmeasuredSummary, ["—", "—"]);
+    assert.deepEqual(ledger.unmeasuredRun, ["—", "—"]);
+    await clickFrame('.ledger-task-link[data-id="task_v2_2"]');
+    let jump;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      jump = await evalFrame(`
+        return { id: doc.querySelector('.task-row[aria-current="true"]')?.dataset.id,
+          title: doc.querySelector('.task-header h1')?.textContent,
+          view: doc.querySelector('[data-action="view"][aria-current="true"]')?.dataset.id,
+          requested: window.parent.__HOST__.calls.some(call => call.name === 'ui_get_snapshot' && call.args.taskId === 'task_v2_2') };
+      `);
+      if (jump.title === "Independent read-only security audit on gateway API authentication") break;
+      await sleep(50);
+    }
+    assert.deepEqual(jump, { id: "task_v2_2", title: "Independent read-only security audit on gateway API authentication", view: "tasks", requested: true });
+    await evalFrame(`doc.querySelector('[data-action="tab"][data-id="conversation"]').click();`);
+    const accepted = await evalFrame(`
+      const row = doc.querySelector('.timeline-node.is-accepted');
+      return { label: row.querySelector('.timeline-stage').textContent, text: row.querySelector('.markdown').innerText,
+        time: row.querySelector('time').textContent, rounds: doc.querySelectorAll('[data-action="timeline-filter"]').length };
+    `);
+    assert.equal(accepted.label, "主控验收结单");
+    assert.match(accepted.text, /Accepted after reviewing the audit findings/);
+    assert.match(accepted.time, /^\d{2}\/\d{2} \d{2}:\d{2}$/);
+    assert.equal(accepted.rounds, 2, "单轮工单仅展示全部和交卷筛选");
+    assert.match(await evalFrame(`return doc.querySelector('.timeline-stats').textContent;`), /<1 分钟/);
+    await evalFrame(`doc.querySelector('.task-row[data-id="task_v2_1"]').click();`);
+    assert.equal(await evalFrame(`return doc.querySelector('.task-row[aria-current="true"]').dataset.id;`), "task_v2_1");
 
     // 5. 切到「执行器与设置」全局页：强制断言绝不渲染左侧工单栏，并测试一键环境扫描！
     await evalFrame(`doc.querySelector('[data-action="view"][data-id="setup"]').click();`);
@@ -564,23 +710,20 @@ async function main() {
       return { rawCheckboxes: doc.querySelectorAll('input[type="checkbox"]:not(.toggle-switch)').length,
         switches: doc.querySelectorAll('input.toggle-switch[role="switch"]').length,
         folded: !doc.querySelector('.custom-rules-fold')?.open,
-        tips: doc.querySelectorAll('.tip-trigger[data-tip]').length };
+        saveTips: doc.querySelectorAll('button[type="submit"][data-tip]').length };
     `);
     assert.equal(controlsCheck.rawCheckboxes, 0, "设置页复选框统一滑动胶囊开关");
-    assert.ok(controlsCheck.switches >= 3 && controlsCheck.tips >= 8, "关键设置和开关均有说明");
+    assert.ok(controlsCheck.switches >= 3, "设置页应显示关键开关");
+    assert.equal(controlsCheck.saveTips, 0, "保存按钮应省略重复气泡");
     assert.ok(controlsCheck.folded, "空白自定义红线默认折叠");
-    const tipCheck = await evalFrame(`
-      const badge = doc.querySelector('.preset .tip-trigger');
-      const selected = doc.querySelector('input[name="activePreset"]:checked').value;
-      badge.focus(); badge.click();
-      const tooltip = doc.querySelector('#deck-tooltip');
-      const rect = tooltip.getBoundingClientRect();
-      return { visible: tooltip.getAttribute('aria-hidden') === 'false', text: tooltip.textContent,
-        within: rect.left >= 0 && rect.right <= doc.documentElement.clientWidth,
-        preserved: selected === doc.querySelector('input[name="activePreset"]:checked').value };
-    `);
-    assert.ok(tipCheck.visible && tipCheck.text && tipCheck.within, "气泡可键盘聚焦并限制在视口内");
-    assert.ok(tipCheck.preserved, "点击问号不得误切安全预设");
+    await assertTipHygiene("执行器与设置");
+    await assertHoverTip('.setting-row:has(input[name="officialAccount"])');
+    await assertHoverTip('.preset:has(input[value="no-build"])');
+    await assertHoverTip('.setting-row:has([data-toggle="auto-update"])');
+    await assertHoverTip('.field:has(select[name="updateMirrorMode"])');
+    assert.equal(await evalFrame(`return doc.querySelector('input[name="activePreset"]:checked').value;`), "generic",
+      "悬停说明不改变预设");
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
     await evalFrame(`
       doc.querySelector('.custom-rules-fold summary').click();
       const textarea = doc.querySelector('textarea[name="customRules"]');
@@ -703,6 +846,14 @@ async function main() {
     await sleep(300);
     const enTitle = await evalFrame(`return doc.querySelector("h1")?.textContent || "";`);
     assert.ok(enTitle.includes("Agents & Setup"), `切换到英文后标题应为 Agents & Setup，实际=${enTitle}`);
+    await evalFrame(`
+      doc.querySelector('[data-action="view"][data-id="tasks"]').click();
+      doc.querySelector('[data-action="tab"][data-id="conversation"]').click();
+    `);
+    assert.ok(await evalFrame(`
+      return doc.querySelector('[data-id="conversation"]').innerText.includes('Timeline')
+        && doc.querySelector('.timeline-stage').innerText === 'Antigravity dispatch';
+    `), "英文执行脉络展示对应页签和阶段文案");
     await evalFrame(`doc.querySelector('[data-action="language"]').click();`);
     await sleep(300);
 
@@ -728,12 +879,17 @@ async function main() {
       await setViewport(viewport, 800);
       for (const theme of ["light", "dark"]) {
         await cdp.send("Runtime.evaluate", { expression: `window.__SET_THEME__("${theme}");` });
-        for (const view of ["setup", "routing", "tasks"]) {
-          await evalFrame(`doc.querySelector('[data-action="view"][data-id="${view}"]').click();`);
+        for (const view of ["setup", "routing", "tasks", "timeline"]) {
+          await evalFrame(`
+            doc.querySelector('[data-action="view"][data-id="${view === "timeline" ? "tasks" : view}"]').click();
+            ${["tasks", "timeline"].includes(view) ? `doc.querySelector('[data-action="tab"][data-id="${view === "timeline" ? "conversation" : "activity"}"]').click();` : ""}
+          `);
           await sleep(250);
           await assertNoHorizontalOverflow(`${viewport}px-${theme}-${view}`);
+          await assertTipHygiene(`${viewport}px-${theme}-${view}`);
           const within = await evalFrame(`
-            const trigger = doc.querySelector('.tip-trigger') || doc.querySelector('button[data-tip]');
+            const trigger = doc.querySelector('[data-action="language"][data-tip]');
+            trigger?.blur();
             trigger?.focus();
             const tooltip = doc.querySelector('#deck-tooltip');
             if (tooltip.getAttribute('aria-hidden') === 'true') return false;
@@ -742,6 +898,11 @@ async function main() {
           `);
           assert.ok(within, `${viewport}px-${theme}-${view} 气泡不得超出视口`);
           await assertNoHorizontalOverflow(`${viewport}px-${theme}-${view}-tooltip`);
+          if (view === "timeline") {
+            await evalFrame(`doc.querySelector('.timeline-brief summary').click();`);
+            await assertNoHorizontalOverflow(`${viewport}px-${theme}-timeline-expanded`);
+            await evalFrame(`doc.querySelector('.timeline-brief summary').click();`);
+          }
         }
         await evalFrame(`doc.querySelector('[data-action="open-update"]').click();`);
         await sleep(250);

@@ -97,8 +97,8 @@ With the plugin enabled, Antigravity automatically splits heavy coding/review ta
 - `"Run an independent read-only security audit on my uncommitted changes via AgentDeck"`
 - `"Use AgentDeck's free channel to add unit tests for src/utils"`
 
-**3. Inspect diffs & close cleanly**  
-Review color-coded diffs, revert individual files if needed, leave inline human notes, and let Antigravity verify tests and close the work order cleanly.
+**3. Follow the Execution Timeline, inspect diffs & close cleanly**  
+Trace every worker milestone, elapsed offset, and highlighted round summary on the vertical **Timeline**, review color-coded diffs, revert any individual file in one click, and let Antigravity verify tests and close the work order cleanly.
 
 ---
 
@@ -112,9 +112,9 @@ Opening **Routing & Quotas** refreshes your live Codex 5h & 7d remaining quotas 
   <img src="docs/screenshots/routing-light.png" width="880" alt="Routing & Quotas: dual SVG remaining quota rings, 3 modes, and Parallax matrix" />
 </p>
 
-### Clear Hover Tooltips & 1-Click In-Plugin Self-Upgrade
+### Clutter-Free Hover Guidance & 1-Click In-Plugin Self-Upgrade
 
-Every toggle, protocol choice, path override, and safety preset includes plain-language descriptions and hover tooltips. Built-in rate-limit-free update checks let you **upgrade directly inside the plugin in one click** — automatically falling back to fast GitHub mirrors when direct access is slow, enforcing strict `SHA-256` verification, and preserving all local configs and SQLite history.
+Clean, minimal settings with zero intrusive `?` badges — simply hover any toggle, protocol choice, or preset for practical plain-language advice. Built-in rate-limit-free update checks let you **upgrade directly inside the plugin in one click** — automatically falling back to fast GitHub mirrors when direct access is slow, enforcing strict `SHA-256` verification, and preserving all local configs and SQLite history.
 
 <table>
 <tr>

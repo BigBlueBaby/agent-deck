@@ -145,12 +145,15 @@ function* jsonLines(text) {
   }
 }
 
-/** 解析累计 token、轮次、工具次数和同一配额窗口内的变化。 */
+/** 解析线程累计用量。额度按 5 小时与 7 天窗口各自的首末有效样本计算。 */
 function parseRollout(text, stat) {
   const result = { model: "", effort: "", turns: 0, toolCalls: 0, ...normalizeUsage() };
-  let firstQuota;
+  const windows = ["primary", "secondary"];
+  const firstSample = {};
+  const lastSample = {};
   let lastQuota;
   const seenTurns = new Set();
+  // 1. 扫描线程记录，保留累计 token 和每个窗口的有效样本。
   for (const row of jsonLines(text)) {
     const payload = row?.payload;
     if (!payload) continue;
@@ -168,16 +171,25 @@ function parseRollout(text, stat) {
       if (payload.info?.total_token_usage) Object.assign(result, normalizeUsage(payload.info.total_token_usage));
       const quota = extractQuotaFromEvent(row, stat);
       if (!quota) continue;
-      firstQuota ??= quota;
       lastQuota = quota;
+      for (const key of windows) {
+        if (!quota[key]) continue;
+        firstSample[key] ??= quota[key];
+        lastSample[key] = quota[key];
+      }
     }
   }
-  for (const key of ["primary", "secondary"]) {
-    const first = firstQuota?.[key];
-    const last = lastQuota?.[key];
+  // 2. 同窗口计算差值，窗口前进时只计新窗口已用的百分点。
+  for (const key of windows) {
+    const first = firstSample[key];
+    const last = lastSample[key];
     result[`${key}After`] = last?.usedPercent ?? null;
-    result[`${key}Delta`] = first && last && first.resetsAt === last.resetsAt
-      ? Math.max(0, last.usedPercent - first.usedPercent) : null;
+    let delta = null;
+    if (first && last) {
+      if (first.resetsAt === last.resetsAt) delta = Math.max(0, last.usedPercent - first.usedPercent);
+      else if (first.resetsAt != null && last.resetsAt != null && last.resetsAt > first.resetsAt) delta = Math.max(0, last.usedPercent);
+    }
+    result[`${key}Delta`] = delta;
   }
   return { ...result, quota: lastQuota ?? null };
 }

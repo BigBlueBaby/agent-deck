@@ -16,6 +16,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -33,6 +34,49 @@ const ROOT = path.resolve(__dirname, "..");
 
 async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+/** 模拟旧库中普通 id 列，验证新记录空 id 与真实零消耗的兼容行为。 */
+function testLegacyUsageLedger(tmpBase, repoPath) {
+  const dataDir = path.join(tmpBase, "legacy-usage");
+  fs.mkdirSync(dataDir);
+  const legacy = new DatabaseSync(path.join(dataDir, "workbench.sqlite"));
+  try {
+    legacy.exec(`
+      CREATE TABLE usage_ledger (
+        id INTEGER, task_id TEXT NOT NULL, round INTEGER, engine TEXT, profile TEXT, model TEXT,
+        input_tokens INTEGER, cached_input_tokens INTEGER, output_tokens INTEGER, reasoning_tokens INTEGER,
+        duration_ms INTEGER, created_at TEXT NOT NULL
+      )
+    `);
+  } finally {
+    legacy.close();
+  }
+  const db = new DeckDb(dataDir);
+  try {
+    // 1. 旧记录带 id，新写入同一时刻的两行没有 id。
+    const taskId = "legacy-task";
+    db.createTask({ id: taskId, title: "Legacy usage", repoPath, status: "done" });
+    db.db.prepare("INSERT INTO usage_ledger (id, task_id, round, engine, profile, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(42, taskId, 1, "magpie", "free", "free-model", "2026-11-30T00:00:00.000Z");
+    db.addUsage({ taskId, round: 2, engine: "magpie", profile: "free", model: "free-model" });
+    db.addUsage({ taskId, round: 3, model: "measured-model", primaryQuotaDelta: 7, secondaryQuotaDelta: 0 });
+    db.db.prepare("UPDATE usage_ledger SET created_at = ? WHERE task_id = ? AND round > ?")
+      .run("2026-12-01T00:00:00.000Z", taskId, 1);
+
+    // 2. 总览与工单明细互为升降序，未观测的两窗口保留 null。
+    const { recent, byModelEffort } = db.getUsageSummary();
+    assert.deepEqual(recent.map(({ id, round, taskTitle }) => [id, round, taskTitle]), [
+      [null, 3, "Legacy usage"], [null, 2, "Legacy usage"], [42, 1, "Legacy usage"],
+    ]);
+    assert.deepEqual(db.listUsageByTask(taskId).map(({ round }) => round), [1, 2, 3]);
+    const missing = byModelEffort.find(({ model }) => model === "free-model");
+    const measured = byModelEffort.find(({ model }) => model === "measured-model");
+    assert.deepEqual([missing.primaryQuotaDelta, missing.secondaryQuotaDelta], [null, null]);
+    assert.deepEqual([measured.primaryQuotaDelta, measured.secondaryQuotaDelta], [7, 0]);
+  } finally {
+    db.close();
+  }
 }
 
 /** 重算测试 tar 首条记录的头校验和，使篡改后的条目到达实际路径和类型校验。 */
@@ -378,6 +422,7 @@ async function main() {
     console.log("[PASS 4/5] Burst / Balanced / Free-Only 及纯自定义网关无官方账号路由校验通过");
 
     // 5. 真实 MCP Stdio Server 全套工具与帧预算回归
+    testLegacyUsageLedger(tmpBase, tmpRepo);
     const db = new DeckDb(tmpData);
     db.createTask({ id: "t_demo", title: "Demo Task", repoPath: tmpRepo, status: "done", model: "gpt-6.2-sol", reasoningEffort: "high" });
     db.close();
@@ -442,13 +487,25 @@ async function main() {
       ].join("\n"),
       "utf8",
     );
-    const { readLatestCodexQuota, getLatestCodexQuota } = await import("../src/core/telemetry.mjs");
+    const { readLatestCodexQuota, getLatestCodexQuota, readCodexThreadTelemetry } = await import("../src/core/telemetry.mjs");
     const qSample = readLatestCodexQuota({ runtimes: { codex: { codexHome: fakeCodexHome } } }, { force: true });
     assert.ok(qSample, "应识别 Magpie 透传的 Codex 官方配额");
     assert.equal(qSample.primary.usedPercent, 90);
     assert.equal(qSample.primary.expired, true, "超过 resets_at 的 5h 窗口应标记 expired=true");
     assert.equal(qSample.secondary.usedPercent, 14);
     assert.equal(qSample.secondary.expired, false);
+
+    // 同一线程跨过 5h 重置，7d 仍在原窗口。两个窗口的样本分开上报。
+    const resetThread = "01a21b16-eae1-7811-ba70-d0c29bec038b";
+    const quotaEvents = [
+      { primary: { used_percent: 89, resets_at: pastSec } },
+      { secondary: { used_percent: 14, resets_at: futureSec } },
+      { primary: { used_percent: 4, resets_at: pastSec + 18_000 } },
+      { secondary: { used_percent: 17, resets_at: futureSec } },
+    ].map((rate_limits) => JSON.stringify({ type: "event_msg", payload: { type: "token_count", rate_limits } }));
+    fs.writeFileSync(path.join(fakeRolloutDir, `rollout-reset-${resetThread}.jsonl`), quotaEvents.join("\n"), "utf8");
+    const resetTelemetry = readCodexThreadTelemetry(resetThread, { runtimes: { codex: { codexHome: fakeCodexHome } } }, { fresh: true });
+    assert.deepEqual([resetTelemetry.primaryDelta, resetTelemetry.secondaryDelta], [4, 3]);
 
     // 5c. 验证实时配额接口优先查询与 forceLive 立即更新（使用本地回环模拟服务，绝不依赖外网）
     let liveHits = 0;

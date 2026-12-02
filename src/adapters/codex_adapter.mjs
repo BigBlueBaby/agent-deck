@@ -538,10 +538,14 @@ export class DeckRunner {
     const telemetry = readCodexThreadTelemetry(threadId, config, { fresh: !isResume });
     const codexPlus = task.provider === "codex-plus";
     const quotaDelta = (key) => {
+      if (!codexPlus) return null;
       const after = telemetry?.quota?.[key];
       const before = quota?.[key];
-      return codexPlus && before?.resetsAt && after?.resetsAt === before.resetsAt
-        ? Math.max(0, after.usedPercent - before.usedPercent) : null;
+      if (before?.resetsAt && after?.resetsAt) {
+        if (after.resetsAt === before.resetsAt) return Math.max(0, after.usedPercent - before.usedPercent);
+        if (after.resetsAt > before.resetsAt) return Math.max(0, after.usedPercent);
+      }
+      return telemetry?.[`${key}Delta`] ?? null;
     };
     const status = signal.aborted ? "cancelled" : failure ? "failed" : "reviewing";
     inDeckTransaction(this.db, () => {

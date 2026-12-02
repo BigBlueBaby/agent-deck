@@ -1,4 +1,4 @@
-import { button, disclosure, empty, esc, facts, icon, search, tip } from "../components/common.mjs";
+import { button, disclosure, empty, esc, facts, icon, search } from "../components/common.mjs";
 
 /** 全局设置使用独立表单，界面草稿在快照刷新或切换视图时保留。 */
 export function setupView(ctx) {
@@ -20,16 +20,17 @@ function field(ctx, form, name, label, fallback, options = {}) {
   const { type = "text", max, required, placeholder, choices, rows } = options;
   const value = ctx.ui.forms.get(form)?.[name] ?? fallback ?? "";
   const helpKey = `${name}Help`;
-  const help = ctx.t(helpKey) === helpKey ? label : ctx.t(helpKey);
-  const attrs = `name="${name}" data-focus-key="${form}:${name}" data-tip="${esc(help)}"${max ? ` maxlength="${max}"` : ""}${required ? " required" : ""}${placeholder ? ` placeholder="${esc(placeholder)}"` : ""}`;
+  const help = ctx.t(helpKey);
+  const hint = help === helpKey || help === label ? "" : ` data-tip="${esc(help)}"`;
+  const attrs = `name="${name}" data-focus-key="${form}:${name}"${max ? ` maxlength="${max}"` : ""}${required ? " required" : ""}${placeholder ? ` placeholder="${esc(placeholder)}"` : ""}`;
   if (type === "checkbox") {
-    return `<label class="switch-label setting-row"><span class="setting-copy"><strong>${esc(label)} ${tip(help)}</strong><small>${esc(help)}</small></span><input ${attrs} class="toggle-switch" type="checkbox" role="switch" aria-label="${esc(label)}" ${value ? "checked" : ""}></label>`;
+    return `<label class="switch-label setting-row"${hint}><strong class="setting-copy">${esc(label)}</strong><input ${attrs} class="toggle-switch" type="checkbox" role="switch" aria-label="${esc(label)}" ${value ? "checked" : ""}></label>`;
   }
   const input = choices ? `<select ${attrs}>${choices.map(([option, title]) => `<option value="${esc(option)}" ${option === value ? "selected" : ""}>${esc(title)}</option>`).join("")}</select>`
     : rows ? `<textarea ${attrs} rows="${rows}">${esc(value)}</textarea>`
     : type === "password" ? `<input ${attrs} type="password" autocomplete="new-password">`
     : `<input ${attrs} type="${type}" value="${esc(value)}">`;
-  return `<label class="field"><span class="field-caption">${esc(label)} ${tip(help)}</span>${input}</label>`;
+  return `<label class="field"${hint}><span>${esc(label)}</span>${input}</label>`;
 }
 
 /** 保存按钮在同一配置写入期间禁用，服务端仍负责严格字段校验。 */
@@ -45,8 +46,7 @@ function runtimes(ctx) {
   const claude = ui.environment?.claude;
   const code = (value) => esc(value || "—");
   const status = (result) => `<span class="badge ${result?.available ? "success-badge" : ""}">${esc(t(result ? result.available ? "available" : "unavailable" : "unscanned"))}</span>`;
-  return `<section class="card panel runtimes-card" data-scroll-anchor="runtimes"><h2>${icon("terminal", 17)}${esc(t("runtimes"))}${tip(t("runtimesHelp"))}</h2>
-    <p class="section-subtitle">${esc(t("runtimesHelp"))}</p>
+  return `<section class="card panel runtimes-card" data-scroll-anchor="runtimes"><h2 tabindex="0" data-tip="${esc(t("runtimesHelp"))}">${icon("terminal", 17)}${esc(t("runtimes"))}</h2>
     <div class="runtime-heading"><h3>Codex CLI</h3>${status(codex)}</div>
     ${codex ? facts([[t("version"), code(codex.version)], [t("exePath"), code(codex.executablePath)], ["CODEX_HOME", code(codex.codexHome)]]) : ""}
     <form class="settings-form" data-form="runtime">
@@ -68,9 +68,8 @@ function magpie(ctx) {
   const selected = ui.models ?? new Set(cfg.selectedModels ?? []);
   const total = magpie?.totalModels ?? 0;
   const status = cfg.enabled === false ? "disabled" : magpie ? magpie.reachable ? "online" : total ? "cachedCatalog" : "unavailable" : "unscanned";
-  return `<section class="card panel magpie-card" data-scroll-anchor="magpie"><h2>${icon("routing", 17)}${esc(t("magpie"))}
-    ${tip(t("magpieHelp"))}<span class="badge ${status === "online" ? "success-badge" : ""}">${esc(t(status))}</span></h2>
-    <p class="section-subtitle">${esc(t("magpieHelp"))}</p>
+  return `<section class="card panel magpie-card" data-scroll-anchor="magpie"><h2 tabindex="0" data-tip="${esc(t("magpieHelp"))}">${icon("routing", 17)}${esc(t("magpie"))}
+    <span class="badge ${status === "online" ? "success-badge" : ""}">${esc(t(status))}</span></h2>
     <form class="settings-form" data-form="magpie">
       ${field(ctx, "magpie", "baseUrl", t("baseUrl"), cfg.baseUrl, { type: "url", max: 2048, required: true })}
       ${field(ctx, "magpie", "apiKey", t("apiKey"), "", { type: "password", max: 4096, placeholder: cfg.apiKey ? t("keepKey") : "" })}
@@ -101,7 +100,7 @@ function modelGroups({ t, ui, fmt }, magpie, selected) {
     const body = matches.map((model) => {
       const title = model.displayName || model.id;
       const details = [title === model.id ? "" : model.id, model.ctx == null ? "" : `${t("context")} ${fmt.number(model.ctx)}`, model.efforts?.join(" / ")].filter(Boolean);
-      return `<label class="model-line"><input class="toggle-switch" type="checkbox" role="switch" aria-label="${esc(title)}" data-tip="${esc(title)}" data-model="${esc(model.id)}" data-focus-key="model:${esc(model.id)}" ${selected.has(model.id) ? "checked" : ""} ${model.id.length > 200 ? "disabled" : ""}>
+      return `<label class="model-line" data-tip="${esc(t("modelSelectionHelp"))}"><input class="toggle-switch" type="checkbox" role="switch" aria-label="${esc(title)}" data-model="${esc(model.id)}" data-focus-key="model:${esc(model.id)}" ${selected.has(model.id) ? "checked" : ""} ${model.id.length > 200 ? "disabled" : ""}>
         <span><strong>${esc(title)}</strong>${details.length ? `<small>${esc(details.join(" · "))}</small>` : ""}</span>
         ${model.consumesCodexPlus ? `<small class="badge state-reviewing">${esc(t("paidChannel"))}</small>` : ""}
       </label>`;
@@ -129,7 +128,7 @@ function customProviders(ctx) {
       </div></section>`;
   }).join("");
   return `<section class="card panel full" data-scroll-anchor="providers"><div class="panel-heading">
-    <h2>${icon("sliders", 17)}${esc(t("customGateways"))}${tip(t("customGatewaysHelp"))}</h2>
+    <h2 tabindex="0" data-tip="${esc(t("customGatewaysHelp"))}">${icon("sliders", 17)}${esc(t("customGateways"))}</h2>
     ${button("add-provider", t("addProvider"), { symbol: "plus", disabled: busy("config") })}
     </div>
     ${ui.provider == null ? "" : providerEditor(ctx, providers.find((provider) => provider.id === ui.provider))}
@@ -181,15 +180,20 @@ function guardrails(ctx) {
   const customRules = ui.forms.get("guardrails")?.customRules ?? cfg.customRules?.join("\n") ?? "";
   const count = customRules.split("\n").filter((rule) => rule.trim()).length;
   const selectedLocale = ui.forms.get("guardrails")?.locale ?? locale;
-  return `<section class="card panel full guardrails-card" data-scroll-anchor="guardrails"><h2>${icon("shield", 17)}${esc(t("guardrails"))}${tip(t("guardrailsHelp"))}</h2>
-    <p class="section-subtitle">${esc(t("guardrailsHelp"))}</p>
+  return `<section class="card panel full guardrails-card" data-scroll-anchor="guardrails"><h2 tabindex="0" data-tip="${esc(t("guardrailsHelp"))}">${icon("shield", 17)}${esc(t("guardrails"))}</h2>
     <form class="settings-form" data-form="guardrails">
-      <div class="presets">${(snapshot.guardrailPresets ?? []).map((preset) => `<label class="preset">
-        <input type="radio" name="activePreset" data-focus-key="preset:${esc(preset.id)}" value="${esc(preset.id)}" ${current === preset.id ? "checked" : ""}>
-        <span class="preset-copy"><strong>${esc(t(`preset:${preset.id}:title`) === `preset:${preset.id}:title` ? preset[`name${key}`] : t(`preset:${preset.id}:title`))}</strong><small>${esc(t(`preset:${preset.id}:summary`) === `preset:${preset.id}:summary` ? preset[`description${key}`] : t(`preset:${preset.id}:summary`))}</small></span>${tip(t(`preset:${preset.id}:details`) === `preset:${preset.id}:details` ? preset[`description${key}`] : t(`preset:${preset.id}:details`))}</label>`).join("")}</div>
+      <div class="presets">${(snapshot.guardrailPresets ?? []).map((preset) => {
+        const titleKey = `preset:${preset.id}:title`;
+        const helpKey = `preset:${preset.id}:details`;
+        const title = t(titleKey) === titleKey ? preset[`name${key}`] : t(titleKey);
+        const help = t(helpKey) === helpKey ? preset[`description${key}`] : t(helpKey);
+        return `<label class="preset"${help && help !== title ? ` data-tip="${esc(help)}"` : ""}>
+          <input type="radio" name="activePreset" data-focus-key="preset:${esc(preset.id)}" value="${esc(preset.id)}" ${current === preset.id ? "checked" : ""}>
+          <strong>${esc(title)}</strong></label>`;
+      }).join("")}</div>
       ${disclosure("guardrails:custom", `<span>${esc(t("customRulesSummary"))}</span><small class="count">${esc(count ? t("rulesCount", count) : t("rulesUnset"))}</small>`, field(ctx, "guardrails", "customRules", t("customRules"), customRules, { rows: 3 }), "custom-rules-fold", count > 0)}
-      <div class="setting-row"><div class="setting-copy"><strong>${esc(t("language"))} ${tip(t("languageHelp"))}</strong><small>${esc(t("languageHelp"))}</small></div>
-        <select name="locale" data-focus-key="guardrails:locale" data-tip="${esc(t("languageHelp"))}" aria-label="${esc(t("language"))}"><option value="zh-CN" ${selectedLocale === "zh-CN" ? "selected" : ""}>简体中文</option><option value="en" ${selectedLocale === "en" ? "selected" : ""}>English</option></select></div>
+      <div class="setting-row" data-tip="${esc(t("languageHelp"))}"><strong class="setting-copy">${esc(t("language"))}</strong>
+        <select name="locale" data-focus-key="guardrails:locale" aria-label="${esc(t("language"))}"><option value="zh-CN" ${selectedLocale === "zh-CN" ? "selected" : ""}>简体中文</option><option value="en" ${selectedLocale === "en" ? "selected" : ""}>English</option></select></div>
       ${field(ctx, "guardrails", "disableNestedSubagents", t("noNested"), cfg.disableNestedSubagents !== false, { type: "checkbox" })}
       <div class="form-actions">${saveButton(ctx)}</div>
     </form>
@@ -211,7 +215,7 @@ function updatesCard(ctx) {
     : `<span class="badge ${upd.error ? "state-failed" : upd.latestVersion ? "success-badge" : ""}">${esc(t(upd.error ? "updateCheckError" : upd.latestVersion ? "upToDate" : "updateUnknown"))}</span>`;
   return `<section class="card panel full update-card" data-scroll-anchor="updates">
     <div class="panel-heading">
-      <h2>${icon("spark", 17)}${esc(t("versionAndUpdates"))} ${badgeHtml}${tip(t("autoCheckUpdatesHelp"))}</h2>
+      <h2>${icon("spark", 17)}${esc(t("versionAndUpdates"))} ${badgeHtml}</h2>
       <div class="form-actions">
         ${button("open-update", t("viewChangelog"), { disabled: busy("update") })}
         ${button("check-update", t(busy("update") ? "checkingUpdate" : "checkUpdates"), { kind: "primary", symbol: "refresh", disabled: busy("update") })}
@@ -223,7 +227,7 @@ function updatesCard(ctx) {
       [t("lastChecked"), upd.checkedAt ? esc(fmt.date(upd.checkedAt)) : esc(t("notCheckedYet"))],
     ])}
     <div class="update-card-toggle">
-      <label class="switch-label setting-row"><span class="setting-copy"><strong>${esc(t("autoCheckUpdates"))} ${tip(t("autoCheckUpdatesHelp"))}</strong><small>${esc(t("autoCheckUpdatesHelp"))}</small></span><input class="toggle-switch" type="checkbox" role="switch" aria-label="${esc(t("autoCheckUpdates"))}" data-tip="${esc(t("autoCheckUpdatesHelp"))}" data-toggle="auto-update" ${autoCheck ? "checked" : ""}></label>
+      <label class="switch-label setting-row" data-tip="${esc(t("autoCheckUpdatesHelp"))}"><strong class="setting-copy">${esc(t("autoCheckUpdates"))}</strong><input class="toggle-switch" type="checkbox" role="switch" aria-label="${esc(t("autoCheckUpdates"))}" data-toggle="auto-update" ${autoCheck ? "checked" : ""}></label>
     </div>
     <form class="update-channel-form" data-form="updates">
       <div class="form-grid">
