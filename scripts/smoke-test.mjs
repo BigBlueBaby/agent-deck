@@ -125,6 +125,15 @@ async function main() {
     assert.equal(dBurst.model, "gpt-6.2-sol");
     assert.equal(dBurst.reasoningEffort, "high");
 
+    // 性能模式在主通道额度已 100% 耗尽时自动兜底到免费池，避免直撞 429 报错
+    const qExhausted = { primary: { usedPercent: 100, resetsAt: Date.now() + 180 * 60000 }, secondary: { usedPercent: 71, resetsAt: Date.now() + 86400000 } };
+    const dBurstExhausted = resolveRoutingDecision(
+      { profile: "auto", tier: "L2", taskKind: "implement" },
+      { config: { ...baseCfg, routing: { ...baseCfg.routing, quotaMode: "burst" } }, quota: qExhausted, policy },
+    );
+    assert.equal(dBurstExhausted.provider, "magpie");
+    assert.equal(dBurstExhausted.isFreeChannel, true);
+
     const dBalRedline = resolveRoutingDecision(
       { profile: "auto", tier: "L2", taskKind: "implement" },
       { config: { ...baseCfg, routing: { ...baseCfg.routing, quotaMode: "balanced" } }, quota: qRedline, policy },

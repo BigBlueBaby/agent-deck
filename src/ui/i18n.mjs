@@ -59,6 +59,7 @@ const labels = {
   "用户锁定": ["用户锁定", "Pinned by user"], "默认官方模型": ["默认官方模型", "Default official model"],
   "使用显式路由参数": ["使用显式路由参数", "Explicit routing parameters"],
   "仅免费模式": ["仅免费模式", "Free-Only mode"], "性能模式": ["性能模式", "Performance mode"], "全速模式": ["性能模式", "Performance mode"],
+  "主通道额度已耗尽，自动切至免费兜底": ["主通道额度已耗尽，自动切至免费兜底", "Primary quota exhausted — auto-failed over to free channel"],
   "性能模式的机械任务": ["性能模式的机械任务", "Routine task in Performance mode"], "全速模式的机械任务": ["性能模式的机械任务", "Routine task in Performance mode"],
   "性能模式，临近重置且配额充裕": ["性能模式，临近重置且配额充裕", "Performance mode with abundant quota near reset"], "全速模式，临近重置且配额充裕": ["性能模式，临近重置且配额充裕", "Performance mode with abundant quota near reset"],
   "机械任务优先免费": ["机械任务优先免费", "Free channels preferred for routine tasks"],

@@ -84,8 +84,8 @@ Once enabled, you can use AgentDeck in **two effortless ways**:
 
 - **Way A · Automatic Smart Routing (Default — Zero Extra Prompts Needed)**
   Just talk to Antigravity normally! Because `AgentDeck` ships its own built-in `rules/AGENTS.md`:
-  - **1–2 file quick edits (< 30 lines)** → Antigravity handles directly in seconds (zero overhead).
-  - **≥ 3 files / complex refactoring / independent code review / deep debugging / batch work** → Antigravity automatically slices context, calls `deck_dispatch`, **pops open the live AgentDeck workbench (`deck_open`)** so you can watch progress & Diffs, verifies builds/tests, and appends a **1-line status footer** at the bottom of the reply showing whether AgentDeck ran and which model was chosen:
+  - **Trivial single-file edits (≤ 20 lines) or pure DB/IDE/Git ops** → Antigravity handles directly in seconds (zero overhead).
+  - **≥ 2 files / > 30-line single-file logic or SQL optimization / independent read-only review / deep debugging / batch work** → Antigravity **splits hybrid tasks cleanly** (keeping DB/IDE/browser steps while delegating coding or second-brain reviews via `deck_dispatch`), **pops open the live AgentDeck workbench (`deck_open`)**, verifies builds/tests, and appends a **1-line status footer**:
     > **AgentDeck**: Dispatched (`taskKind=implement` · `gpt-6.2-sol high` · `task_xxx`) — live progress opened in AgentDeck.
 
 - **Way B · Explicit Prompts Anytime (Copy & Try)**

@@ -22,23 +22,25 @@ function windowState(window, now) {
   return { minutes, used: minutes <= 0 || used == null || !Number.isFinite(Number(used)) ? null : Number(used) };
 }
 
-/** 先处理免费约束，再根据任务和两个配额窗口确定自动槽位。 */
-function autoSlot(mode, tier, taskKind, quota, now) {
+/** 先处理免费约束，再根据任务和两个配额窗口确定自动槽位；性能模式下若主通道已达 100% 耗尽且有免费池则自动兜底防 429。 */
+function autoSlot(mode, tier, taskKind, quota, now, hasFreeSlot = false) {
   if (mode === "free_only") return ["freeFast", "仅免费模式"];
   const primary = windowState(quota?.primary, now);
   const weekly = windowState(quota?.secondary, now);
+  const exhausted = (primary.used != null && primary.used >= 99) || (weekly.used != null && weekly.used >= 99);
   const abundance = primary.minutes <= 90 && primary.used != null && primary.used < 65 &&
     weekly.used != null && weekly.used < 70;
   if (mode === "burst") {
+    if (exhausted && hasFreeSlot) return ["freeFast", "主通道额度已耗尽，自动切至免费兜底"];
     if (taskKind === "mechanical") return ["plusEco", "性能模式的机械任务"];
     if (tier === "L3" && abundance) return ["plusFlagship", "性能模式，临近重置且配额充裕"];
     return ["plusPrimary", "性能模式"];
   }
-  if (taskKind === "mechanical" || primary.used >= 90 || weekly.used >= 92) {
+  if (taskKind === "mechanical" || (primary.used != null && primary.used >= 90) || (weekly.used != null && weekly.used >= 92)) {
     return ["freeFast", taskKind === "mechanical" ? "机械任务优先免费" : "配额接近上限"];
   }
-  if (primary.used >= 80 || weekly.used >= 85 ||
-    (taskKind === "implement" && (primary.used >= 65 || weekly.used >= 70))) {
+  if ((primary.used != null && primary.used >= 80) || (weekly.used != null && weekly.used >= 85) ||
+    (taskKind === "implement" && ((primary.used != null && primary.used >= 65) || (weekly.used != null && weekly.used >= 70)))) {
     return ["plusEco", "配额达到均衡降档阈值"];
   }
   if (abundance) return [tier === "L3" ? "plusFlagship" : "plusBoost", "临近重置且配额充裕"];
@@ -81,7 +83,7 @@ export function resolveRoutingDecision(params, { config, quota, policy = buildFa
   const taskKind = params.taskKind || "implement";
   const slots = policy.slots ?? policy;
   // 1. 计算自动槽位，显式 provider、profile 或 model 优先参与候选定位。
-  const [automatic, why] = autoSlot(mode, params.tier, taskKind, quota, Date.now());
+  const [automatic, why] = autoSlot(mode, params.tier, taskKind, quota, Date.now(), Boolean(slots.freeFast));
   const slotName = Object.hasOwn(profileSlots, requestedProfile) ? profileSlots[requestedProfile] : automatic;
   const requestedProvider = normalizeProvider(params.provider) ||
     (requestedProfile !== "auto" && !Object.hasOwn(profileSlots, requestedProfile) ? normalizeProvider(requestedProfile) : "");
