@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { setImmediate as yieldToIO } from "node:timers/promises";
+import { setImmediate as yieldToIO, setTimeout as delay } from "node:timers/promises";
 import { extractTarGz } from "./tar_bundle.mjs";
 
 const DEFAULT_RELEASES_URL = "https://github.com/BigBlueBaby/agent-deck/releases.atom";
@@ -433,6 +433,7 @@ function updatesOverlap(root, updates) {
 
 /** 确保更新工作目录位于业务数据根且不与将覆盖的插件目录重叠。 */
 function prepareUpdatesDir(appRoot, root, dataDir) {
+  fs.mkdirSync(dataDir, { recursive: true });
   const dataRoot = fs.realpathSync(dataDir);
   const updates = path.join(dataRoot, "updates");
   const configured = path.resolve(dataDir, "updates");
@@ -444,53 +445,102 @@ function prepareUpdatesDir(appRoot, root, dataDir) {
   return updates;
 }
 
-/** 同盘暂存新旧条目，用重命名发布；I/O 失败时逆序撤回，保留持久备份。 */
-async function replaceRelease(root, staging, backup, report, checkGit) {
-  const swap = fs.mkdtempSync(path.join(root, ".agent-deck-update-"));
-  let preserveSwap = false;
-  const entries = fs.readdirSync(staging).map((name) => ({
-    live: path.join(root, name), staged: path.join(staging, name), incoming: path.join(swap, "new", name),
-    original: path.join(swap, "old", name), saved: path.join(backup, name), moved: false, published: false,
-  }));
-  const copy = (from, to) => fs.promises.cp(from, to, { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true });
-  try {
-    // 1. 完整准备持久备份与同盘临时文件，期间不改变现有插件文件。
-    fs.mkdirSync(backup);
-    fs.mkdirSync(path.join(swap, "new"));
-    fs.mkdirSync(path.join(swap, "old"));
-    for (const item of entries) {
-      await copy(item.staged, item.incoming);
-      if (fs.lstatSync(item.live, { throwIfNoEntry: false })) await copy(item.live, item.saved);
-    }
+/** 枚举受管普通文件，拒绝链接与特殊文件，避免覆盖插件目录之外的对象。
+ * @author 林龙祥
+ * @since 2026-12-02
+ */
+function releaseFiles(root) {
+  const files = [];
+  const visit = (relative) => {
+    const stat = fs.lstatSync(path.join(root, relative), { throwIfNoEntry: false });
+    if (!stat) return;
+    if (stat.isFile()) files.push(relative);
+    else if (stat.isDirectory()) {
+      for (const name of fs.readdirSync(path.join(root, relative)).sort()) visit(path.join(relative, name));
+    } else throw new Error("updateInstallFailed");
+  };
+  for (const name of RELEASE_ENTRIES) visit(name);
+  return files;
+}
 
-    // 2. 逐项替换。同盘移动保留原件，即使数据目录位于另一块盘也能撤回。
-    checkGit(root);
-    for (const item of entries) {
-      if (fs.lstatSync(item.saved, { throwIfNoEntry: false })) {
-        fs.renameSync(item.live, item.original);
-        item.moved = true;
-      }
-      fs.renameSync(item.incoming, item.live);
-      item.published = true;
-    }
-  } catch (error) {
-    // 3. 所有已改动条目均尝试还原，恢复受阻时保留现场与备份。
-    for (const item of entries.reverse()) {
-      try {
-        if (item.published) fs.renameSync(item.live, item.incoming);
-        if (item.moved) fs.renameSync(item.original, item.live);
-      } catch {
-        preserveSwap = true;
-      }
-    }
-    if (error.message === "updateInGitRepoBlocked") throw error;
-    throw new Error(preserveSwap ? "updateRollbackFailed" : "updateInstallFailed", { cause: error });
-  } finally {
-    if (!preserveSwap) {
-      try { fs.rmSync(swap, { recursive: true, force: true, maxRetries: 2 }); }
-      catch { report({ cleanupWarning: "updateCleanupFailed" }); }
+/** 文件瞬时占用时最多退避重试三次，其他错误立即交给事务回滚。
+ * @author 林龙祥
+ * @since 2026-12-02
+ */
+async function copyFileWithRetry(from, to) {
+  const backoffs = [80, 160, 320];
+  for (let attempt = 0; ; attempt++) {
+    try { fs.copyFileSync(from, to); return; }
+    catch (error) {
+      if (!["EBUSY", "EPERM", "EACCES"].includes(error.code) || attempt >= backoffs.length) throw error;
+      await delay(backoffs[attempt]);
     }
   }
+}
+
+/** 保留最近三份持久备份；只清理更新目录内的普通备份目录。
+ * @author 林龙祥
+ * @since 2026-12-02
+ */
+function pruneBackups(updates, report) {
+  try {
+    const backups = fs.readdirSync(updates, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && /^backup-.+-\d+$/.test(entry.name))
+      .map((entry) => ({ name: entry.name, time: Number(entry.name.slice(entry.name.lastIndexOf("-") + 1)) }))
+      .sort((a, b) => b.time - a.time || b.name.localeCompare(a.name));
+    for (const entry of backups.slice(3)) {
+      try { fs.rmSync(path.join(updates, entry.name), { recursive: true, force: true }); }
+      catch { report({ cleanupWarning: "updateCleanupFailed" }); }
+    }
+  } catch { report({ cleanupWarning: "updateCleanupFailed" }); }
+}
+
+/** 完整备份后逐文件发布，保留运行期目录句柄；写入失败则逆序恢复文件。
+ * @author 林龙祥
+ * @since 2026-12-02
+ */
+async function replaceRelease(root, staging, backup, report, checkGit) {
+  const modified = [];
+  try {
+    // 1. 收集新旧文件并完整备份，备份失败时尚未修改任何现有文件。
+    const staged = releaseFiles(staging);
+    const existing = releaseFiles(root);
+    const previous = new Set(existing);
+    const incoming = new Set(staged);
+    fs.mkdirSync(backup);
+    for (const relative of existing) {
+      const saved = path.join(backup, relative);
+      fs.mkdirSync(path.dirname(saved), { recursive: true });
+      await copyFileWithRetry(path.join(root, relative), saved);
+    }
+    // 2. 写入前再次保护源码目录；先登记文件，覆盖途中失败也必须还原。
+    checkGit(root);
+    for (const relative of staged) {
+      const live = path.join(root, relative);
+      fs.mkdirSync(path.dirname(live), { recursive: true });
+      modified.push({ relative, existed: previous.has(relative) });
+      await copyFileWithRetry(path.join(staging, relative), live);
+    }
+    // 3. 仅清理新版已移除的普通文件，保留目录和所有非受管数据。
+    for (const relative of existing.filter((name) => !incoming.has(name))) {
+      try { fs.unlinkSync(path.join(root, relative)); }
+      catch { report({ cleanupWarning: "updateCleanupFailed" }); }
+    }
+  } catch (error) {
+    // 4. 每个已尝试覆盖的文件均恢复，单个恢复失败不能阻止其他文件还原。
+    let rollbackFailed = false;
+    for (const item of modified.reverse()) {
+      try {
+        const live = path.join(root, item.relative);
+        if (item.existed) await copyFileWithRetry(path.join(backup, item.relative), live);
+        else if (fs.lstatSync(live, { throwIfNoEntry: false })?.isFile()) fs.unlinkSync(live);
+      } catch { rollbackFailed = true; }
+    }
+    if (error.message === "updateInGitRepoBlocked") throw error;
+    throw new Error(rollbackFailed ? "updateRollbackFailed" : "updateInstallFailed", { cause: error });
+  }
+  // 5. 只有发布成功才裁剪备份，失败现场的恢复凭据始终保留。
+  pruneBackups(path.dirname(backup), report);
 }
 
 /** 返回独立快照，前端轮询可读取当前下载、校验或安装结果。 */

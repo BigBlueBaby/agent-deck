@@ -275,7 +275,7 @@ window.addEventListener("message", (evt) => {
     hostState.calls.push({ name, args });
     let sc = structuredClone(hostState.snapshot);
     if (name === "ui_get_snapshot") {
-      if (hostState.updatePhases.length) {
+      if (hostState.updatePhases.length && !hostState.holdUpdateProgress) {
         Object.assign(hostState.snapshot.updateInstall, hostState.updatePhases.shift());
         sc.updateInstall = structuredClone(hostState.snapshot.updateInstall);
       }
@@ -330,6 +330,8 @@ window.addEventListener("message", (evt) => {
     } else if (name === "ui_install_update") {
       const viaSource = "https://edgeone.gh-proxy.org/";
       hostState.snapshot.updateInstall = { phase: "downloading", targetVersion: args.targetVersion, viaSource, receivedBytes: 70, totalBytes: 140 };
+      // 成功重试时固定下载阶段，截图完成再让轮询推进，避免慢机器错过画面。
+      hostState.holdUpdateProgress = !hostState.failNextUpdate;
       hostState.updatePhases = hostState.failNextUpdate ? [{ phase: "error", error: "updateChecksumMismatch" }] : [
         { phase: "verifying" },
         { phase: "installing" },
@@ -820,23 +822,37 @@ async function main() {
     assert.ok(failure.includes("未通过 SHA-256 校验"), "校验失败应在弹框内说明拒收原因");
     await clickFrame('[data-update-action="install-update"]');
     const observed = new Set();
+    let progressCaptured = false;
     for (let i = 0; i < 40; i++) {
       const phase = await evalFrame(`return doc.querySelector("[data-install-phase]")?.dataset.installPhase;`);
       observed.add(phase);
+      if (phase === "downloading" && !progressCaptured) {
+        assert.ok(await evalFrame(`
+          const status = doc.querySelector('.update-install-status');
+          return status.querySelectorAll('progress').length === 0
+            && Boolean(status.querySelector('.update-progress-track'))
+            && status.querySelector('.update-progress-reading').textContent.includes('50%');
+        `), "下载阶段使用自定义进度轨道并显示百分比与字节进度");
+        await assertNoHorizontalOverflow("1440px-update-progress");
+        await shot("1440-update-progress.png");
+        progressCaptured = true;
+        await evalFrame(`window.parent.__HOST__.holdUpdateProgress = false;`);
+      }
       if (phase === "done") break;
       await sleep(100);
     }
     for (const phase of ["downloading", "verifying", "installing", "done"]) {
       assert.ok(observed.has(phase), `更新弹框应展示 ${phase} 阶段`);
     }
+    assert.ok(progressCaptured, "必须捕获下载中的进度条截图");
     assert.ok(await evalFrame(`
       const status = doc.querySelector('[data-install-phase="done"]').innerText;
       const calls = window.parent.__HOST__.calls.filter(c => c.name === "ui_install_update");
       return calls.length === 2 && calls.every(call => call.args.targetVersion === "2.3.0")
-        && status.includes("edgeone.gh-proxy.org") && status.includes("SHA-256 校验通过")
-        && status.includes("efc0d82a2ec6") && status.includes("重载 AgentDeck")
+        && status.includes("已升级到 v2.3.0") && status.includes("重新开关插件")
+        && doc.querySelector('.update-progress-track [style="width:100%"]')
         && !doc.querySelector('[data-update-action="install-update"]');
-    `), "安装成功后显示来源、摘要和重载指引，并收起安装入口");
+    `), "安装成功后显示新版本、满格进度和生效指引，并收起安装入口");
     await shot("1440-update-installed.png");
     await evalFrame(`doc.querySelector('dialog.update-dialog [data-update-action="close"]').click();`);
     await sleep(200);

@@ -12,6 +12,8 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -103,6 +105,7 @@ async function testSelfUpdate(tmpBase, atom) {
   const files = {
     "package.json": JSON.stringify({ version: targetVersion }),
     "plugin.json": JSON.stringify({ version: targetVersion }),
+    "assets/new.txt": "new-asset",
     "rules/AGENTS.md": "automatic",
     "src/server.mjs": "new-server",
     "dist/workbench.html": "new-ui",
@@ -118,7 +121,7 @@ async function testSelfUpdate(tmpBase, atom) {
 
   // 1. 生成标准包，检查 UTF-8 prefix、路径穿越、非法链接、文件数和体积边界。
   writeFiles(source, files);
-  createTarGz(source, ["package.json", "plugin.json", "rules", "src", "dist"], bundleFile);
+  createTarGz(source, ["package.json", "plugin.json", "assets", "rules", "src", "dist"], bundleFile);
   const bundle = fs.readFileSync(bundleFile);
   const extracted = path.join(tmpBase, "extracted-bundle");
   extractTarGz(bundle, extracted);
@@ -183,7 +186,7 @@ async function testSelfUpdate(tmpBase, atom) {
     // 3. 并发调用复用状态，安装成功后逐项核对保留文件及持久备份。
     const oldFiles = {
       "package.json": JSON.stringify({ version: currentVersion }),
-      "src/server.mjs": "old-server", "dist/workbench.html": "old-ui", "node_modules/example/index.js": "dependency",
+      "src/server.mjs": "old-server", "src/obsolete.mjs": "obsolete", "dist/workbench.html": "old-ui", "node_modules/example/index.js": "dependency",
       "plugin_data/config.json": "config", "plugin_data/workbench.sqlite": "sqlite", "plugin_data/snapshots/one": "snapshot",
     };
     writeFiles(appRoot, oldFiles);
@@ -196,10 +199,28 @@ async function testSelfUpdate(tmpBase, atom) {
       appRoot, dataDir, currentVersion, targetVersion, mirrors, downloadUrl: `${base}/${assetName}`,
       checksumUrl: `${base}/SHA256SUMS.txt`, onProgress: (state) => phases.push(state),
     };
-    const install = installUpdate(options);
-    assert.equal(getInstallState().phase, "downloading");
-    assert.equal((await installUpdate(options)).phase, "downloading");
-    const completed = await install;
+    // Windows 上子进程的 cwd 会持有 src 目录句柄，直到升级完毕才释放。
+    const holder = spawn(process.execPath, ["-e", "process.send('ready'); setInterval(() => {}, 1000)"], {
+      cwd: path.join(appRoot, "src"), stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
+    });
+    let completed;
+    try {
+      await once(holder, "message");
+      const install = installUpdate(options);
+      assert.equal(getInstallState().phase, "downloading");
+      assert.equal((await installUpdate(options)).phase, "downloading");
+      completed = await install;
+      assert.equal(holder.exitCode, null, "目录占用进程必须在整个升级期间存活");
+      assert.equal(completed.phase, "done", "真实目录占用期间仍须无 EPERM 完成更新");
+      assert.equal(fs.readFileSync(path.join(appRoot, "src/server.mjs"), "utf8"), "new-server");
+      assert.ok(!fs.existsSync(path.join(appRoot, "src/obsolete.mjs")), "删除废弃文件但保留受监视目录");
+    } finally {
+      if (holder.exitCode === null && holder.signalCode === null) {
+        const exited = once(holder, "exit");
+        holder.kill();
+        await exited;
+      }
+    }
     assert.equal(completed.phase, "done");
     assert.equal(completed.viaSource, mirrors[1]);
     assert.equal(completed.installedVersion, targetVersion);
@@ -219,6 +240,21 @@ async function testSelfUpdate(tmpBase, atom) {
     const backups = fs.readdirSync(updates);
     assert.equal(backups.length, 1, "安装后仅保留旧文件备份");
     assert.equal(fs.readFileSync(path.join(updates, backups[0], "src/server.mjs"), "utf8"), "old-server");
+    assert.equal(fs.readFileSync(path.join(updates, backups[0], "src/obsolete.mjs"), "utf8"), "obsolete");
+
+    // 连续更新均保留最新备份，较早备份按名称中的生成时间裁剪。
+    const firstBackup = backups[0];
+    const expectedBackups = [firstBackup];
+    for (let round = 0; round < 3; round++) {
+      await sleep(2);
+      assert.equal((await installUpdate(options)).phase, "done");
+      const retained = fs.readdirSync(updates).filter((name) => name.startsWith("backup-"));
+      const newest = retained.find((name) => !expectedBackups.includes(name));
+      assert.ok(newest, "每次安装应生成独立备份");
+      expectedBackups.push(newest);
+      assert.deepEqual(retained.sort(), expectedBackups.slice(-3).sort(), "始终只保留最新三份备份");
+    }
+    hits.length = 0;
 
     // 4. 模拟全部源被污染、旧 Release 缺资产，以及写入半途失败后的完整恢复。
     allTampered = true;
@@ -228,21 +264,24 @@ async function testSelfUpdate(tmpBase, atom) {
     assert.equal((await installUpdate(options)).error, "updateAssetNotAvailable");
     assetMissing = false;
     writeFiles(appRoot, { "dist/workbench.html": "keep-ui", "src/server.mjs": "keep-server", "rules/AGENTS.md": "keep-mode" });
-    const rename = fs.renameSync;
-    fs.renameSync = (from, to) => {
-      if (to === path.join(appRoot, "src") && from.includes(`${path.sep}new${path.sep}`)) {
+    fs.unlinkSync(path.join(appRoot, "assets/new.txt"));
+    const copyFile = fs.copyFileSync;
+    fs.copyFileSync = (from, to, ...args) => {
+      if (to === path.join(appRoot, "src/server.mjs") && from.includes(`${path.sep}staging-`)) {
+        fs.writeFileSync(to, "partial-write");
         throw new Error("simulated disk write failure");
       }
-      return rename(from, to);
+      return copyFile(from, to, ...args);
     };
     try {
       assert.equal((await installUpdate(options)).error, "updateInstallFailed");
     } finally {
-      fs.renameSync = rename;
+      fs.copyFileSync = copyFile;
     }
     assert.equal(fs.readFileSync(path.join(appRoot, "dist/workbench.html"), "utf8"), "keep-ui");
     assert.equal(fs.readFileSync(path.join(appRoot, "src/server.mjs"), "utf8"), "keep-server");
     assert.equal(fs.readFileSync(path.join(appRoot, "rules/AGENTS.md"), "utf8"), "keep-mode");
+    assert.ok(!fs.existsSync(path.join(appRoot, "assets/new.txt")), "回滚时删除本次新增的文件");
     assert.ok(!fs.readdirSync(updates).some((name) => name.startsWith("staging-")));
 
     // 5. 镜像同时修改清单和安装包时，必须凭 GitHub 独立摘要拒绝伪造清单。

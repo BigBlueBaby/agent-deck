@@ -191,14 +191,20 @@ function updateInProgress() {
   return ["downloading", "verifying", "installing"].includes(snapshot.updateInstall?.phase);
 }
 
-/** 将服务端阶段映射为可读状态，下载长度未知时使用不定进度条。 */
+/** 将服务端阶段映射为可读状态，下载长度未知时使用不定进度条。
+ * @author 林龙祥
+ * @since 2026-12-02
+ */
 function renderInstallStatus(install, starting) {
   const phase = install.phase;
   const source = install.viaSource === "direct" ? t("updateDirectSource") : install.viaSource || "";
   let status = "";
-  let progress = "";
+  let reading = "";
+  let percent = null;
   if (phase === "done") {
-    status = t("updateInstalled", install.installedVersion, source, install.sha256Short);
+    status = t("updateInstalled", install.installedVersion);
+    percent = 100;
+    reading = "100%";
   } else if (installRequestError) {
     status = installRequestError;
   } else if (phase === "error" && !starting) {
@@ -207,13 +213,21 @@ function renderInstallStatus(install, starting) {
     status = source ? t("updateDownloading", source) : t("updatePreparing");
     const { totalBytes, receivedBytes } = install;
     const known = phase === "downloading" && Number.isFinite(totalBytes) && totalBytes > 0 && Number.isFinite(receivedBytes);
-    progress = `<progress aria-label="${esc(status)}"${known ? ` max="${totalBytes}" value="${Math.min(receivedBytes, totalBytes)}"` : ""}></progress>`;
+    if (known) {
+      const received = Math.max(0, Math.min(receivedBytes, totalBytes));
+      percent = Math.round(received / totalBytes * 100);
+      const unit = totalBytes >= 1024 * 1024 ? "MB" : totalBytes >= 1024 ? "KB" : "B";
+      const divisor = unit === "MB" ? 1024 * 1024 : unit === "KB" ? 1024 : 1;
+      reading = `${percent}% · ${(received / divisor).toFixed(unit === "MB" ? 1 : 0)} / ${(totalBytes / divisor).toFixed(unit === "MB" ? 1 : 0)} ${unit}`;
+    } else reading = "1/3";
   } else if (phase === "verifying" || phase === "installing") {
     status = t(phase === "verifying" ? "updateVerifying" : "updateInstalling");
+    reading = phase === "verifying" ? "2/3" : "3/3";
   }
   if (!status) return "";
   const tone = phase === "done" ? "positive" : installRequestError || phase === "error" && !starting ? "negative" : "";
-  return `<div class="update-install-status ${tone}" role="status" data-install-phase="${esc(phase || "idle")}"><span>${esc(status)}</span>${progress}
+  const progress = tone === "negative" ? "" : `<div class="update-progress-track${percent === null ? " is-indeterminate" : ""}" role="progressbar" aria-label="${esc(status)}" aria-valuemin="0" aria-valuemax="100"${percent === null ? "" : ` aria-valuenow="${percent}"`}><div class="update-progress-fill"${percent === null ? "" : ` style="width:${percent}%"`}></div></div>`;
+  return `<div class="update-install-status ${tone}" role="status" data-install-phase="${esc(phase || "idle")}"><div class="update-progress-heading"><span class="update-progress-stage"><i aria-hidden="true"></i>${esc(status)}</span><span class="update-progress-reading">${esc(reading)}</span></div>${progress}
     ${install.cleanupWarning ? `<small>${esc(t(install.cleanupWarning))}</small>` : ""}
   </div>`;
 }
@@ -221,6 +235,9 @@ function renderInstallStatus(install, starting) {
 /** 更新弹框独立于主 DOM 渲染，手动复制框在快照刷新时保留焦点和选区。 */
 function renderUpdateDialog() {
   hideTip();
+  // 保留上一帧的宽度，快照重建弹框时仍能从实际进度平滑过渡。
+  const previousPhase = updateDialogContent.querySelector("[data-install-phase]")?.dataset.installPhase;
+  const previousWidth = updateDialogContent.querySelector(".update-progress-track:not(.is-indeterminate) .update-progress-fill")?.style.width;
   const status = snapshot.updateStatus || {};
   const fmt = formats(locale());
   const cur = currentVersion();
@@ -255,6 +272,14 @@ function renderUpdateDialog() {
         ${canInstall ? `<button type="button" class="button primary" data-update-action="install-update" ${installing || busy("update") || connection !== "ready" ? "disabled" : ""}>${esc(t("installUpdate", latest))}</button>` : ""}
       </div>
     </div>`;
+  const fill = updateDialogContent.querySelector(".update-progress-track:not(.is-indeterminate) .update-progress-fill");
+  if (fill && previousWidth && previousPhase === install.phase) {
+    const nextWidth = fill.style.width;
+    fill.style.width = previousWidth;
+    // 先提交旧宽度的布局，再应用新宽度，避免 innerHTML 重建跳过 CSS 过渡。
+    void fill.offsetWidth;
+    fill.style.width = nextWidth;
+  }
   decorateTips(updateDialogContent);
 }
 

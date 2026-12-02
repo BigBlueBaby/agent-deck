@@ -1,31 +1,86 @@
-# AgentDeck 仓库工程与发版规范
+# AgentDeck 永久开发、设计、文案、测试与发版方针
 
-本文档定义 `agent-deck` 仓库的长期架构、安全、审美与发版质量红线，所有贡献者与 AI 协作均须严格遵守。
+> 本文档沉淀自项目创建以来所有经确认的产品与工程共识，适用于后续每一次需求开发、Bug 修复、体验优化、文档更新与版本发布。所有贡献者与 AI 协作均须严格遵守。
 
-## 1. 分层与可扩展架构边界
+---
 
-- `src/core/`：无 UI 依赖的核心业务模块（SQLite 状态机、配置与密钥保护、路由选模、实时配额、更新检查、安全红线）。
-- `src/adapters/`：可插拔执行器适配器，一律继承 `BaseAdapter`，禁止将特定 CLI 的兼容细节泄露到 `server.mjs` 或 UI。
-- `src/providers/`：供应商扫描发现（Magpie / 自定义 OpenAI 兼容网关）与本地协议桥接。
-- `src/ui/`：纯原生零框架单文件前端，严格遵守 `styles/tokens.css` → `components/` → `views/` → `main.mjs` 分层，打包产物 `dist/workbench.html` 必须保持 **零外部 CDN / 字体 / 图片外链（严格 CSP）**。
-- `rules/AGENTS.md`：仅面向最终用户的插件协同分流规则，不得混入本仓库开发规范或私有环境路径。
+## 一、产品定位与边界方针
 
-## 2. 安全、体验与审美底线
+1. **做自己、不抄袭、不营销**：
+   - AgentDeck 的定位是 **Antigravity 的多引擎任务指挥台与代码验收工作台**，专注派单协同、实时进度、执行脉络、红绿 Diff 单文件回滚、双端额度监控与动态选模。
+   - **对外文案、更新日志与界面描述严禁出现「XX 级」「参考 XX」「对标 XX」等竞品比较话术**；仅在描述实际对接的本地网关（如「Magpie 本地网关」）时客观提及生态工具名称。
+2. **不绑套餐、不绑私有规范**：
+   - 支持任意订阅组合（Codex 官方账号、Magpie 本地网关、任意 OpenAI 兼容网关 / 本地 Ollama），允许关闭官方账号纯靠免费池或自定义 API 运行。
+   - 插件只提供语言无关的执行安全预设，绝不把私有编码习惯或公司规范硬编码进开源插件。
+3. **坦诚说明适用范围**：
+   - README 首屏 10 秒看懂，说人话、直接展示主图与适用场景，同时坦诚说明哪些用户不需要安装。
 
-- **零密钥泄露**：所有 API Key 仅存本地配置目录，向 UI 返回时必须掩码，不得写入日志、Diff 快照或 Git。
-- **人话优先、零困惑配置**：新增的任何设置项、开关或模式，必须在 `src/ui/i18n.mjs` 同步提供中英双语的简明副标题或悬停提示气泡（Tooltip），不堆砌无解释的术语。
-- **响应式与零横滚**：任何 UI 改动都必须在 `440px`（侧边栏）、`1024px`（中屏）、`1440px`（全屏）三档视口下严格保证 `scrollWidth <= clientWidth`，同时验证亮色与深色主题及 `prefers-reduced-motion`。
-- **更新机制免限流**：在线检查更新禁止单点依赖受 60 次/小时 IP 限流的未认证 `api.github.com`，必须保留免限流通道（如 `releases.atom`）与优雅降级。
+---
 
-## 3. 每次推送与发版的强制 6 步质量门禁
+## 二、UI 审美与交互体验铁律
 
-1. **规范语义化版本号**：按变更性质合理递增 SemVer（修 Bug 升 `patch`、新功能/体验升级升 `minor`、破坏性改动升 `major`），运行 `npm run release -- <x.y.z>` 同步 `package.json` 与 `plugin.json`。
-2. **中英双语变更日志**：在 `CHANGELOG.md` 顶部补充本版本变更（**中文优先 + 完整英文对照**）。
-3. **四重自动化验证**：在本地运行（测试回环需设置 `NO_PROXY=127.0.0.1,localhost`）：
-   - `npm run build:ui`
-   - `npm run test:smoke`
-   - `npm run test:ui`
-   - `npm run validate`
-4. **逐图视觉验收**：凡涉及 UI 或文档配图改动，必须肉眼审验 `test-screenshots/` 生成的真实浏览器截图，确认对齐、对比度、动效与无截断后再刷新 `docs/screenshots/`。
-5. **规范 GitHub Release 与 CI 闭环**：推送后通过 `gh release create v<x.y.z>` 发布双语 Release，确认 GitHub Actions CI 全绿，并实测在线检查更新无报错。
-6. **本机同步**：执行 `npm run install:local` 同步到本机 Antigravity 插件目录，禁止将 `.sqlite`、`.data`、`test-screenshots/` 等临时产物提交入库。
+1. **统一「精工指挥台」视觉语言**：
+   - 亮色：温润浅画布 `#F7F8FA` + 纯白卡片 `#FFFFFF` + 深墨黑主按钮 `#18181B` + 航空钴蓝焦点 `#2563EB`。
+   - 深色：深空黑曜石 `#0E1015` + 石墨卡片 `#161922` + 电光蓝焦点 `#60A5FA`。
+   - 严禁使用丑陋的浏览器原生控件裸露在关键区域：设置复选框统一用平滑阻尼**滑动胶囊开关**，升级进度条统一用**自定义精致圆角进度轨道与柔和流光动效**，绝不直接裸露默认 `<progress>`。
+   - 全部微动效严格遵守 `@media (prefers-reduced-motion: reduce)`；打包后的单文件前端严禁任何外部 CDN / 字体 / 图片外链（严格 CSP）。
+2. **图标必须通过小尺寸（16px / 18px）清晰度验收**：
+   - 插件图标不仅要在 README 大图（96px）好看，更必须在 **Antigravity 插件侧栏 18px 缩略图（亮/暗双背景）** 下高对比度、轮廓分明、不重叠发糊。
+3. **零 `?` 问号侵占界面 + 绝不重复界面原字的真悬停提示**：
+   - 全站禁止到处摆放 `.tip-trigger` 问号圆圈破坏界面呼吸感。
+   - 界面本身保持极度简洁清爽，控件只放简明短标题；**把真正有增量价值、说人话的实操解释**（例如开/关分别有什么效果、适用场景、注意事项）通过 `data-tip` 直接挂在行/控件上，鼠标移入才优雅浮现。
+   - **硬性禁令**：普通文字按钮绝不允许弹出与按钮文字一模一样的废话提示（如悬停「保存」弹出「保存」）。
+4. **核心亮点持续打磨**：
+   - 「执行脉络（Timeline）」采用统一左对齐垂直时间轴、差异化阶段标签（派单折叠预览 / 勘察 / 实现 / 自检 / 高亮交卷总结 / 返工 / 验收结单）、耗时增量与单条复制；不再引入无人使用的冗余表单（如底部人工批注）。
+   - 任何列表型历史记录（如「历史消耗账本 → 最近轮次」）必须支持**一键点击直跳对应工单**。
+
+---
+
+## 三、数据一致性、更新安全与 Windows 稳定性铁律
+
+1. **账本与会话口径 100% 统一**：
+   - 执行器写入（`codex_adapter.mjs`）、线程遥测（`telemetry.mjs`）、SQLite 账本（`db.mjs`）与工单检查器（`inspector.mjs`）四处口径必须完全一致：跨 5h/7d 重置窗口须正确计算新窗口消耗；未观测到的额度统一为 `null`（显示 `—`），严禁用 `COALESCE(..., 0)` 虚构成 `0%`。
+   - SQLite 排序严禁依赖可能为 `NULL` 的旧表迁移 `id` 列，一律使用 `ORDER BY created_at DESC, rowid DESC`。
+2. **检查更新免限流 + 多镜像安全自更新**：
+   - 检查更新默认主通道采用免 60 次/小时 IP 限流的 **`releases.atom`**（失败自动切换加速镜像与 API 回退），绝不单点依赖易撞 `403` 的未认证 `api.github.com`。
+   - 插件内一键自更新必须支持「智能切换（直连优先，超时/慢速自动切加速镜像）/ 仅直连 / 优先镜像 / 自定义镜像」，下载后**严格比对官方 `SHA256SUMS.txt` 的 SHA-256**（篡改或异常页立即拒收并换源）。
+   - **Windows 无锁安全覆盖红线**：Windows 运行态下宿主文件监视器常持有插件子目录句柄，**严禁对 `src/`、`rules/`、`skills/`、`dist/`、`assets/` 执行顶层 `fs.renameSync` 整目录重命名**（必触发 `EPERM`）；必须采用「全量文件级备份 → 文件级逐个安全写入（含瞬时锁短暂重试）→ 清理已废弃旧文件 → 任一步异常文件级完整回滚」策略，同时自动清理多余旧备份，100% 保留 `plugin_data`、`node_modules` 与用户手动模式偏好，并拦截 `.git` 源码目录防误覆盖。
+
+---
+
+## 四、文案与更新日志铁律
+
+1. **中文优先，附完整英文对照**（`CHANGELOG.md` 与 GitHub Releases 同步保持双语）。
+2. **说人话，写给真实用户看**：
+   - 直接说清「原来哪里不好用 / 报什么错 → 现在改成什么样、用起来有什么变化」。
+   - 禁止堆砌内部文件名、SQL 关键字、架构黑话（如“事务化原子暂存”“帕累托遥测口径”）或竞品比较词。
+3. **架构图用双主题手绘矢量 SVG**：
+   - README 架构图统一使用 `docs/assets/architecture-{zh,en}-{light,dark}.svg` + `<picture>` 自适应，禁用 GitHub 易裁剪中文的 Mermaid 图。
+
+---
+
+## 五、Git 身份、安全与目录整洁红线
+
+- **仓库局部 Git 身份**：本仓库始终保持局部 `user.name = BigBlueBaby` 与 `user.email = 64122132+BigBlueBaby@users.noreply.github.com`（确保 GitHub 显示正确账号与头像，且绝不改动全局 `~/.gitconfig` 影响其他项目）。
+- **零泄露与零垃圾入库**：严禁提交任何 API Key、本机绝对路径、`.sqlite`、`.data/`、`test-screenshots/`、`release-assets/`。
+
+---
+
+## 六、每次开发、验收与发版的强制 6 步流水线
+
+每次改动推送和发版，**缺一不可**：
+
+1. **合理确定 SemVer 版本号**（修 Bug 升 `patch`、功能/体验升级升 `minor`、破坏性改动升 `major`），通过 `npm run release -- <x.y.z>` 同步 `package.json` 与 `plugin.json`。
+2. **撰写大白话双语更新日志**：更新 `CHANGELOG.md`（中文优先 + 英文对照），自查无术语堆砌、无竞品对比词。
+3. **跑通全部自动化门禁**（本地回环需设置 `NO_PROXY=127.0.0.1,localhost`）：
+   - `npm run build:ui`（核对零外链单文件产物）
+   - `npm run test:smoke`（含协议、密钥脱敏、账本一致性、多镜像与 SHA-256、Windows 目录句柄锁自更新测试）
+   - `npm run pack:release`（生成 `release-assets/agent-deck-v<x.y.z>.tar.gz` 与 `SHA256SUMS.txt`）
+   - `npm run test:ui`（真 Chrome 440/1024/1440px × 亮/暗双主题零横滚、零 JS 异常、零 `?` 图标、零重复提示）
+   - `npm run validate`（`agy plugin validate . --strict` 返回 `[ok]`）
+4. **以真实用户视角逐图目视验收**：
+   - 亲自打开审验每一张受影响页面的真浏览器截图（含进度条、弹框、设置页、执行脉络、18px 小图标），发现难看、拥挤、截断、对齐瑕疵当场返工重测，合格后刷新 `docs/screenshots/`。
+5. **规范提交并发布含升级包的 GitHub Release**：
+   - 确认作者为 `BigBlueBaby`，推送后通过 `gh release create v<x.y.z> release-assets/agent-deck-v<x.y.z>.tar.gz release-assets/SHA256SUMS.txt` 发布双语 Release。
+6. **核验线上闭环**：
+   - 等待并确认 GitHub Actions CI **全绿**；如涉及更新器改动，必须在临时目录实测真实下载与 SHA-256 校验通过后再交付。
