@@ -1,6 +1,11 @@
 # AgentDeck 永久开发、设计、文案、测试与发版方针
 
-> 本文档沉淀自项目创建以来所有经确认的产品与工程共识，适用于后续每一次需求开发、Bug 修复、体验优化、文档更新与版本发布。所有贡献者与 AI 协作均须严格遵守。
+> 本文档沉淀自项目创建以来所有经确认的产品与工程共识，适用于后续每一次需求开发、Bug 修复、体验优化、社区 PR 审阅、文档更新与版本发布。所有贡献者与 AI 协作均须严格遵守。
+>
+> **协作路由表（干活前按需查阅）**：
+> - 改代码 / 修 Bug / 审 PR 前：必读本文件与错题本 [LESSONS.md](LESSONS.md)（防重复踩坑，`Seen 3×` 自动转正为硬规范）。
+> - 社区贡献与适配器扩展：参考 [CONTRIBUTING.md](CONTRIBUTING.md)。
+> - 历史版本说明口径：参考 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
 
@@ -99,6 +104,22 @@
 6. **规范提交并发布含升级包的 GitHub Release**：
    - 确认作者为 `BigBlueBaby`，推送后通过 `gh release create v<x.y.z> release-assets/agent-deck-v<x.y.z>.tar.gz release-assets/SHA256SUMS.txt` 发布双语 Release。
 7. **核验线上闭环（含真实浏览器线上逐图验收，不可跳过）**：
-   - 等待并确认 GitHub Actions CI **全绿**；
+   - 等待并确认 GitHub Actions **Windows / macOS / Linux 三平台 CI 全绿**；
    - **凡涉及 README 文案、图标或截图更新，推送后必须亲自用真实浏览器打开线上 `https://github.com/BigBlueBaby/agent-deck`（中文主页）与 `README.en.md`（英文页），逐张核对每一张图片是否已加载最新 2x 版本、无缓存旧图、无破图、无中英混用、版本号与链接准确无误**，绝不能仅凭本地文件或 CI 通过就宣称线上验收完成；
    - 如涉及更新器改动，必须在临时目录实测真实下载与 SHA-256 校验通过后再交付。
+
+---
+
+## 七、社区 PR 审阅、回退测试与人机把关铁律（防 AI 水 PR）
+
+1. **严禁无人值守自动合并 PR 或自动发版**：
+   - AgentDeck 是具备本地代码修改与命令执行能力的插件，安全敏感度高。AI 可以自动拉取 PR 分支、跑完测试、做独立盲审并整理审阅结论与回复草稿，但**最终合并 PR 与发布版本的确认权永远归维护者本人**。
+2. **先过定位阀门与已拍板护栏，再看代码**：
+   - 审阅任何社区 PR 前，先按第一章第 4 条的「需求准入四道阀门」与「Non-Goals」把关；
+   - **保护已拍板设计（Don't reverse deliberate decisions）**：如「零 `?` 问号侵占界面」「不增加 Codex `config.toml` 全量配置项」「升级包保持老版本白名单兼容」「零外链单文件前端」等已定决策，不允许 PR 无故改回。
+3. **拉到本地实跑 + Red Check 回退校验（杜绝没跑过的 AI 生成 PR）**：
+   - 不得只靠肉眼读 Diff 批准 PR，必须拉取分支实际运行 `npm run build:ui`、`npm run test:smoke`、`npm run test:ui`（如涉 UI）及核对 GitHub Actions 三平台 CI 结果；
+   - 凡修 Bug 或新增核心行为的回归测试，应确认**放回旧代码时该测试确实会失败（Red Check）**，而不是永远通过的空测试；
+   - 凡未能实跑的检查项（如特定环境或真机平台），必须在审阅结论中**如实标明「未运行」**，绝不省略或假装通过。
+4. **返工必入错题本**：
+   - 每次返工、踩坑或拦截到典型低质量 PR 模式，均同步追加记录到 [LESSONS.md](LESSONS.md) 并更新 `Seen N×` 计数；满 `Seen 3×` 即升格为硬规范或自动化门禁。
