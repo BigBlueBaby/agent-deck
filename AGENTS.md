@@ -55,9 +55,10 @@
 2. **说人话，写给真实用户看**：
    - 直接说清「原来哪里不好用 / 报什么错 → 现在改成什么样、用起来有什么变化」。
    - 禁止堆砌内部文件名、SQL 关键字、架构黑话（如“事务化原子暂存”“帕累托遥测口径”）或竞品比较词。
-3. **README 双语高清展示图铁律**：
+3. **README 双语高清展示图与防缓存铁律**：
    - 中英文 README 的界面截图**必须语言一致**：中文截图存于 `docs/screenshots/*.png`，英文截图存于 `docs/screenshots/en/*.png`。
    - 严禁把 E2E 回归测试的 `1x` 脏数据截图（含测试 Toast、`mod_12.mjs` 假行、过时版本号或滚偏截断的画面）直接当作 README 配图；必须通过 `npm run capture:readme` 以 **2x Retina 高清 + 精致展示框** 生成真实、纯净、突出核心特色的最新截图。
+   - **强制加版本号防缓存参数**：`README.md`、`README.en.md` 及社区宣传帖中引用的所有 `docs/screenshots/`、`docs/assets/`、`assets/logo.svg` 图片链接，必须携带 `?v=<当前版本号>`（每次刷新图片同步递增版本号或版本参数），彻底杜绝 GitHub CDN 与浏览器残留旧图缓存。
 4. **架构图用双主题手绘矢量 SVG**：
    - README 架构图统一使用 `docs/assets/architecture-{zh,en}-{light,dark}.svg` + `<picture>` 自适应，禁用 GitHub 易裁剪中文的 Mermaid 图。
 
@@ -89,5 +90,7 @@
    - 亲自打开审验每一张受影响页面的真浏览器截图（含进度条、弹框、设置页、执行脉络、Diff 回滚、18px 小图标以及 README 双语高清展示图），发现模糊、难看、拥挤、截断、残余 Toast 或对齐瑕疵当场返工重测。
 6. **规范提交并发布含升级包的 GitHub Release**：
    - 确认作者为 `BigBlueBaby`，推送后通过 `gh release create v<x.y.z> release-assets/agent-deck-v<x.y.z>.tar.gz release-assets/SHA256SUMS.txt` 发布双语 Release。
-7. **核验线上闭环**：
-   - 等待并确认 GitHub Actions CI **全绿**；如涉及更新器改动，必须在临时目录实测真实下载与 SHA-256 校验通过后再交付。
+7. **核验线上闭环（含真实浏览器线上逐图验收，不可跳过）**：
+   - 等待并确认 GitHub Actions CI **全绿**；
+   - **凡涉及 README 文案、图标或截图更新，推送后必须亲自用真实浏览器打开线上 `https://github.com/BigBlueBaby/agent-deck`（中文主页）与 `README.en.md`（英文页），逐张核对每一张图片是否已加载最新 2x 版本、无缓存旧图、无破图、无中英混用、版本号与链接准确无误**，绝不能仅凭本地文件或 CI 通过就宣称线上验收完成；
+   - 如涉及更新器改动，必须在临时目录实测真实下载与 SHA-256 校验通过后再交付。

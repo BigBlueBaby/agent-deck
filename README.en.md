@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.svg" width="92" height="92" alt="AgentDeck Logo" />
+<img src="assets/logo.svg?v=2.4.1" width="92" height="92" alt="AgentDeck Logo" />
 
 # AgentDeck
 
@@ -33,8 +33,8 @@ Follow every milestone on a structured timeline, review PR-style diffs with 1-cl
 <br/>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/tasks-dark.png" />
-  <img src="docs/screenshots/en/tasks-light.png" width="900" alt="AgentDeck Tasks Workbench: live activity stream, progress tracker, and dual-agent telemetry (Light & Dark adaptive)" />
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/tasks-dark.png?v=2.4.1" />
+  <img src="docs/screenshots/en/tasks-light.png?v=2.4.1" width="900" alt="AgentDeck Tasks Workbench: live activity stream, progress tracker, and dual-agent telemetry (Light & Dark adaptive)" />
 </picture>
 
 </div>
@@ -96,7 +96,7 @@ npm run install:local
 Every modified file is snapshotted before execution. Inspect color-coded diffs with allowlist and secret-leak warnings, and click **Revert file** on any individual file to restore it instantly without touching the rest of your working tree.
 
 <p align="center">
-  <img src="docs/screenshots/en/diff-light.png" width="900" alt="PR-style diff viewer with 1-click single-file safe rollback" />
+  <img src="docs/screenshots/en/diff-light.png?v=2.4.1" width="900" alt="PR-style diff viewer with 1-click single-file safe rollback" />
 </p>
 
 ### 2. Structured Execution Timeline
@@ -104,7 +104,7 @@ Every modified file is snapshotted before execution. Inspect color-coded diffs w
 Track every worker step on a clean vertical timeline instead of noisy chat bubbles. AgentDeck automatically identifies **Dispatch, Inspection, Implementation, Self-Check, highlighted Round Summary, and Follow-up** stages with elapsed offsets (`+2m`, `+5m`), quick filters, and 1-click copy.
 
 <p align="center">
-  <img src="docs/screenshots/en/timeline-light.png" width="900" alt="Structured Execution Timeline showing milestone stages, elapsed offsets, and highlighted summaries" />
+  <img src="docs/screenshots/en/timeline-light.png?v=2.4.1" width="900" alt="Structured Execution Timeline showing milestone stages, elapsed offsets, and highlighted summaries" />
 </p>
 
 ### 3. Live Dual-Ring Quotas & Parallax Dynamic Routing
@@ -112,7 +112,7 @@ Track every worker step on a clean vertical timeline instead of noisy chat bubbl
 Opening **Routing & Quotas** refreshes your live Codex 5h & 7d remaining quotas (dual SVG rings with a 1-click **Remaining / Used** toggle and exact reset clocks). Choose **Burst**, **Balanced**, or **Free-Only** powered by [Parallax](https://parallax.zzz.sd/) Pareto scoring strictly intersected with your enabled models — plus a unified usage ledger where any recent run jumps straight to its work order.
 
 <p align="center">
-  <img src="docs/screenshots/en/routing-light.png" width="900" alt="Routing & Quotas: dual SVG remaining quota rings, 3 routing modes, and Parallax matrix" />
+  <img src="docs/screenshots/en/routing-light.png?v=2.4.1" width="900" alt="Routing & Quotas: dual SVG remaining quota rings, 3 routing modes, and Parallax matrix" />
 </p>
 
 ### 4. Clutter-Free Multi-Provider Setup & 1-Click In-Plugin Self-Upgrade
@@ -120,11 +120,11 @@ Opening **Routing & Quotas** refreshes your live Codex 5h & 7d remaining quotas 
 Scan local Codex CLI, Magpie gateways (pick free/paid models per provider), and any OpenAI-compatible endpoint in one click. Clean settings with zero intrusive `?` clutter — hover any control for practical advice. Rate-limit-free update checks let you upgrade right inside the plugin with automatic mirror failover, strict SHA-256 verification, and automatic rollback on write failure.
 
 <p align="center">
-  <img src="docs/screenshots/en/setup-light.png" width="900" alt="Agents & Setup: Codex CLI, Magpie local gateway model picker, and OpenAI-compatible providers" />
+  <img src="docs/screenshots/en/setup-light.png?v=2.4.1" width="900" alt="Agents & Setup: Codex CLI, Magpie local gateway model picker, and OpenAI-compatible providers" />
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/en/update-modal.png" width="900" alt="Built-in update checker and 1-click in-plugin self-upgrade progress bar" />
+  <img src="docs/screenshots/en/update-modal.png?v=2.4.1" width="900" alt="Built-in update checker and 1-click in-plugin self-upgrade progress bar" />
 </p>
 
 ---
@@ -149,8 +149,8 @@ Cleanly decoupled into **`Adapter` + `Provider` + `Guardrail`** layers. Adding a
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-en-dark.svg" />
-    <img src="docs/assets/architecture-en-light.svg" width="900" alt="AgentDeck Architecture: Antigravity orchestrates through AgentDeck local MCP server and BaseAdapter to Codex, Magpie, and OpenAI-compatible gateways while driving the zero-token MCP App UI" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-en-dark.svg?v=2.4.1" />
+    <img src="docs/assets/architecture-en-light.svg?v=2.4.1" width="900" alt="AgentDeck Architecture: Antigravity orchestrates through AgentDeck local MCP server and BaseAdapter to Codex, Magpie, and OpenAI-compatible gateways while driving the zero-token MCP App UI" />
   </picture>
 </p>
 

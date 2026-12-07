@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.svg" width="92" height="92" alt="AgentDeck 图标" />
+<img src="assets/logo.svg?v=2.4.1" width="92" height="92" alt="AgentDeck 图标" />
 
 # AgentDeck
 
@@ -33,8 +33,8 @@
 <br/>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tasks-dark.png" />
-  <img src="docs/screenshots/tasks-light.png" width="900" alt="AgentDeck 工单台主视图：实时执行动态、工单进度与双端用量检查器（亮/暗双主题自适应）" />
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tasks-dark.png?v=2.4.1" />
+  <img src="docs/screenshots/tasks-light.png?v=2.4.1" width="900" alt="AgentDeck 工单台主视图：实时执行动态、工单进度与双端用量检查器（亮/暗双主题自适应）" />
 </picture>
 
 </div>
@@ -98,7 +98,7 @@ npm run install:local
 执行器每改完一个文件都会保留改动前快照。点开任意文件即可查看 PR 风格红绿差异，越界文件或疑似密钥会立刻标红告警；哪一个文件改得不合心意，直接点 **安全回滚** 瞬间只还原这一个文件，无需 `git reset`。
 
 <p align="center">
-  <img src="docs/screenshots/diff-light.png" width="900" alt="PR 风格红绿 Diff 与单文件一键安全回滚" />
+  <img src="docs/screenshots/diff-light.png?v=2.4.1" width="900" alt="PR 风格红绿 Diff 与单文件一键安全回滚" />
 </p>
 
 ### 2. 全新「执行脉络」垂直时间轴
@@ -106,7 +106,7 @@ npm run install:local
 彻底告别千篇一律的流水账聊天。系统自动识别每条汇报的角色与阶段（**Antigravity 派单 → 接单勘察 → 代码实现 → 自检核对 → 高亮交卷总结 → 主控返工**），同步标注紧凑时刻与耗时增量（如 `+2m`、`+5m`），支持按轮次/仅看交卷总结快速筛选与单条一键复制。
 
 <p align="center">
-  <img src="docs/screenshots/timeline-light.png" width="900" alt="执行脉络垂直时间轴：清晰划分阶段、耗时增量与高亮交卷总结" />
+  <img src="docs/screenshots/timeline-light.png?v=2.4.1" width="900" alt="执行脉络垂直时间轴：清晰划分阶段、耗时增量与高亮交卷总结" />
 </p>
 
 ### 3. 双环实时剩余额度 + Parallax 动态选模
@@ -114,7 +114,7 @@ npm run install:local
 切到 **策略与用量** 自动拉取 Codex 官方实时剩余额度（5 小时 / 7 天双环仪表，一键切换「剩余 / 已用」并精确标出重置时刻）。提供 **性能优先（Burst）**、**均衡省流（Balanced）**、**仅免费通道（Free-Only）** 三档策略，并结合 [Parallax](https://parallax.zzz.sd/) 公开评测只在你**实际勾选的模型池**里挑性价比最优档位；底部历史消耗账本与工单明细同口径对齐，点任意轮次直达对应工单。
 
 <p align="center">
-  <img src="docs/screenshots/routing-light.png" width="900" alt="策略与用量：5 小时与 7 天双环实时剩余额度、三档调度模式与 Parallax 选模矩阵" />
+  <img src="docs/screenshots/routing-light.png?v=2.4.1" width="900" alt="策略与用量：5 小时与 7 天双环实时剩余额度、三档调度模式与 Parallax 选模矩阵" />
 </p>
 
 ### 4. 极简多渠道设置 + 插件内一键安全自更新
@@ -122,11 +122,11 @@ npm run install:local
 一键扫描本机 Codex CLI、Magpie 本地网关（按渠道自由勾选免费/付费模型）与 OpenRouter / DeepSeek / Ollama 等兼容网关；界面清爽无满屏问号，鼠标移入即可看大白话说明。内建免限流版本检查，发现新版可在插件内直接一键升级——支持多镜像自动故障转移、SHA-256 严格校验与失败自动回滚。
 
 <p align="center">
-  <img src="docs/screenshots/setup-light.png" width="900" alt="执行器与设置中心：Codex CLI、Magpie 本地网关免费模型勾选与 OpenAI 兼容供应商" />
+  <img src="docs/screenshots/setup-light.png?v=2.4.1" width="900" alt="执行器与设置中心：Codex CLI、Magpie 本地网关免费模型勾选与 OpenAI 兼容供应商" />
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/update-modal.png" width="900" alt="内置版本检查与插件内一键安全自更新进度条" />
+  <img src="docs/screenshots/update-modal.png?v=2.4.1" width="900" alt="内置版本检查与插件内一键安全自更新进度条" />
 </p>
 
 ---
@@ -151,8 +151,8 @@ npm run install:local
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-zh-dark.svg" />
-    <img src="docs/assets/architecture-zh-light.svg" width="900" alt="AgentDeck 整体架构：Antigravity 主控端经 AgentDeck 本地 MCP 引擎与 BaseAdapter 路由到 Codex、Magpie 与任意 OpenAI 兼容网关，并通过零 Token app-only 通道驱动可视化工作台" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-zh-dark.svg?v=2.4.1" />
+    <img src="docs/assets/architecture-zh-light.svg?v=2.4.1" width="900" alt="AgentDeck 整体架构：Antigravity 主控端经 AgentDeck 本地 MCP 引擎与 BaseAdapter 路由到 Codex、Magpie 与任意 OpenAI 兼容网关，并通过零 Token app-only 通道驱动可视化工作台" />
   </picture>
 </p>
 
