@@ -447,7 +447,7 @@ function prepareUpdatesDir(appRoot, root, dataDir) {
 }
 
 /** 枚举受管普通文件，拒绝链接与特殊文件，避免覆盖插件目录之外的对象。
- * @author 林龙祥
+ * @author BigBlueBaby & AgentDeck Contributors
  * @since 2026-12-02
  */
 function releaseFiles(root) {
@@ -465,7 +465,7 @@ function releaseFiles(root) {
 }
 
 /** 文件瞬时占用时最多退避重试三次，其他错误立即交给事务回滚。
- * @author 林龙祥
+ * @author BigBlueBaby & AgentDeck Contributors
  * @since 2026-12-02
  */
 async function copyFileWithRetry(from, to) {
@@ -480,7 +480,7 @@ async function copyFileWithRetry(from, to) {
 }
 
 /** 保留最近三份持久备份；只清理更新目录内的普通备份目录。
- * @author 林龙祥
+ * @author BigBlueBaby & AgentDeck Contributors
  * @since 2026-12-02
  */
 function pruneBackups(updates, report) {
@@ -497,7 +497,7 @@ function pruneBackups(updates, report) {
 }
 
 /** 完整备份后逐文件发布，保留运行期目录句柄；写入失败则逆序恢复文件。
- * @author 林龙祥
+ * @author BigBlueBaby & AgentDeck Contributors
  * @since 2026-12-02
  */
 async function replaceRelease(root, staging, backup, report, checkGit) {

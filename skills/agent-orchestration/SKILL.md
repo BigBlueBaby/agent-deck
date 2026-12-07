@@ -13,6 +13,7 @@ description: Orchestrate multi-agent implementation, independent cross-model rev
 Before calling `deck_dispatch`:
 1. Confirm `repoPath` and set a tight `allowedPaths` allowlist to prevent out-of-scope edits.
 2. Put verified facts (exact file paths, symbols, constraints, error logs) directly in `brief` so the worker does not waste turns redoing discovery.
+   - Antigravity must fetch external MCP data (databases, documents, APIs, search, issue trackers, etc.) before dispatch and put a verified summary in `brief`; background non-interactive Codex uses `approval_policy="never"`, so calling external MCP tools without prior approval configuration can be blocked.
 3. Provide concrete `acceptanceCriteria` that you can verify after the worker finishes.
 4. Keep `profile="auto"` and choose the right `taskKind` (`implement` | `review` | `debug` | `mechanical`) so the Parallax dynamic policy and user's active quota mode (`burst` / `balanced` / `free_only`) pick the optimal model automatically.
 

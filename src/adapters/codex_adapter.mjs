@@ -148,10 +148,24 @@ export class CodexAdapter extends BaseAdapter {
 
   /** 将 Codex JSONL 转成公开事件；命令、工具输出、参数和推理明细不进入时间轴。 */
   parseEvent(evt) {
+    /**
+     * 仅检查诊断字段中的审批拦截特征，返回固定提示，不公开原始诊断或工具内容。
+     * @author BigBlueBaby & AgentDeck Contributors
+     * @since 2026-12-07
+     */
+    const approvalBlocked = (value) => {
+      // 1. 只读取错误、消息和状态，不扫描工具参数或响应正文。
+      if (typeof value === "string") return /\bapproval\b|\bapproval_policy\b|\brequires_approval\b|\bdeclined\b/i.test(value);
+      if (!value || typeof value !== "object") return false;
+      return ["error", "message", "status"].some((key) => approvalBlocked(value[key]));
+    };
+    // 2. 所有命中场景共用固定文案，绝不拼接工具名称、参数、错误或凭据。
+    const approvalSummary = '外部 MCP 工具因后台非交互审批策略被拦截：建议由 Antigravity 主控先拉取外部数据再派单，或在 ~/.codex/config.toml 中为可信只读工具设置 approval_mode = "approve"';
     if (evt?.type === "thread.started") return { type: evt.type, threadId: evt.thread_id, summary: "Codex 会话已启动" };
     if (evt?.type === "turn.started") return { type: evt.type, summary: "开始执行当前轮次" };
     if (evt?.type === "turn.completed") return { type: evt.type, usage: normalizeUsage(evt.usage), summary: "当前轮次执行结束" };
     if (evt?.type === "turn.failed" || evt?.type === "error") {
+      if (approvalBlocked(evt)) return { type: evt.type === "turn.failed" ? evt.type : "warning", summary: approvalSummary };
       return { type: evt.type, summary: evt.type === "turn.failed" ? "Codex 轮次失败" : "Codex 报告执行异常" };
     }
     if (!["item.started", "item.updated", "item.completed"].includes(evt?.type)) return null;
@@ -173,6 +187,9 @@ export class CodexAdapter extends BaseAdapter {
       case "mcp_tool_call":
       case "web_search":
         if (evt.type === "item.updated") return null;
+        if (item.type === "mcp_tool_call" && completed && approvalBlocked(item)) {
+          return { type: "warning", toolCall: true, summary: approvalSummary };
+        }
         return { type: item.type, toolCall: completed, summary: `${item.type === "collab_tool_call" ? "协作工具" : "工具调用"}${completed ? "结束" : "开始"}` };
       case "reasoning":
         return completed ? { type: item.type, summary: "完成一段分析" } : null;

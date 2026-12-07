@@ -14,6 +14,7 @@ Trigger `deck_dispatch` whenever **ANY** of the following applies (do NOT wait f
   - Edits spanning **≥ 2 source/SQL/XML/script files**, OR
   - A single file with **> 30 lines** of non-trivial logic, SQL/query rewriting, refactoring, test suite, or utility script changes.
 - **Hybrid Split (DB / IDE / Browser + Code tasks)**:
+  - Antigravity must fetch external MCP data (databases, documents, APIs, search, issue trackers, etc.) before dispatch and put a verified summary in `brief`; background non-interactive Codex uses `approval_policy="never"`, so calling external MCP tools without prior approval configuration can be blocked.
   - Many real-world tasks mix Antigravity-owned MCP steps (DB queries, IDE builds, browser checks, Git) with code/SQL/script edits or audits. **Split the work**: Antigravity executes the DB/IDE/browser/Git steps and dispatches the coding, SQL optimization, benchmark script, or review stage via `deck_dispatch`. **Never use "this task also touches DB/IDE" as an excuse to skip delegating the coding or review part.**
 - **Cross-model review & second-brain audit (`taskKind="review"`, `sandbox="read-only"`)**:
   - Any multi-file audit, security/permission check, or migration/pre-release review (even when **0 files** are edited); OR

@@ -4,6 +4,30 @@
 
 ---
 
+## [v2.4.2] - 2026-12-07
+
+### 中文更新说明
+
+#### 🔧 体验优化与文档升级
+- **外部 MCP 分工补强与后台审批拦截大白话提示**：
+  - 优化内置协同规则，明确查库、读文档、拉取外部 MCP 数据优先由主控 Antigravity 先行完成并写入工单，避免后台非交互 Codex 撞上审批拦截；
+  - 当后台执行器调用外部 MCP 触发审批拦截时，工单动态会直接给出清晰的大白话原因和两种处理方式，并在中英文 README 常见问题中补齐配置示例。
+- **GitHub 主页全面升级（默认中文 + 中英独立 2x 高清特色截图）**：
+  - 仓库主页默认切换为简体中文，英文说明独立维护在 `README.en.md`；
+  - 新增独立双语 2x Retina 截图生成器，中英文文档分别配齐 7 张纯对应语种的高清展示图（含红绿 Diff 单文件回滚、执行脉络、双环实时额度与升级进度条），并加入防缓存参数确保线上即时生效。
+
+### English Release Notes
+
+#### 🔧 Usability & Documentation Improvements
+- **Clearer External MCP Split & Non-Interactive Approval Guidance**:
+  - Updated built-in orchestration rules so Antigravity fetches external MCP data before dispatching work orders, preventing background non-interactive Codex (`approval_policy="never"`) from hitting approval blocks.
+  - Added plain-language timeline diagnostics when a background MCP tool call is blocked by approval policy, plus concise FAQ steps in both READMEs.
+- **Upgraded Bilingual README & 2x Retina Showcase Screenshots**:
+  - Set `README.md` to Simplified Chinese by default with a dedicated `README.en.md` for English readers.
+  - Added a dedicated bilingual 2x Retina showcase screenshot generator with separate Chinese and English screenshot sets (including PR-style diff rollback, Execution Timeline, live dual-ring quotas, and update progress) plus cache-busting query params.
+
+---
+
 ## [v2.4.1] - 2026-12-02
 
 ### 中文更新说明

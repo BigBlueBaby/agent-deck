@@ -25,6 +25,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { buildDefaultConfig, loadConfig, saveConfig, sanitizeConfigForClient } from "../src/core/config_store.mjs";
 import { DeckDb } from "../src/core/db.mjs";
+import { CodexAdapter } from "../src/adapters/codex_adapter.mjs";
 import { captureBaseline, collectChangesAfterRun, revertSingleFileChange } from "../src/core/git_snapshot.mjs";
 import { resolveRoutingDecision } from "../src/core/router.mjs";
 import { buildFallbackPolicy } from "../src/core/model_policy.mjs";
@@ -33,6 +34,61 @@ import { buildCandidateUrls, checkForUpdates, compareVersions, getCachedUpdateSt
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+
+/**
+ * 验证 MCP 审批拦截使用固定提示，正常工具事件与轮次失败判定保持原口径。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-07
+ */
+function testCodexMcpApprovalEvents() {
+  const adapter = new CodexAdapter();
+  const secret = "test-only-mcp-secret";
+  const privateArgument = "private-query-argument";
+  const privateResponse = "private-response-body";
+  const item = { type: "mcp_tool_call", arguments: { query: privateArgument, token: secret },
+    result: { content: privateResponse } };
+
+  // 1. 正常开始、结束及普通工具失败不改变事件类型，也不输出工具内容。
+  for (const [type, completed] of [["item.started", false], ["item.completed", true]]) {
+    assert.deepEqual(adapter.parseEvent({ type, item }), {
+      type: "mcp_tool_call", toolCall: completed, summary: `工具调用${completed ? "结束" : "开始"}`,
+    });
+  }
+  assert.equal(adapter.parseEvent({ type: "item.updated", item }), null);
+  assert.equal(adapter.parseEvent({ type: "item.completed", item: { ...item, error: { message: "timeout" } } }).type, "mcp_tool_call");
+  assert.equal(adapter.parseEvent({ type: "item.completed", item: { ...item,
+    arguments: { query: "requires approval" }, result: { content: "approval=never" } } }).type, "mcp_tool_call");
+
+  // 2. 多种诊断形状只生成同一固定提示，原始错误、参数和响应均不进入公开事件。
+  let fixedSummary;
+  for (const diagnostic of [
+    { error: { message: `MCP requires approval: ${secret}` } },
+    { message: `MCP approval_policy=never: ${secret}` },
+    { status: `declined ${secret}` },
+    { error: `MCP approval=never: ${secret}` },
+    { status: "requires_approval" },
+  ]) {
+    const event = adapter.parseEvent({ type: "item.completed", item: { ...item, ...diagnostic } });
+    assert.equal(event.type, "warning");
+    assert.equal(event.toolCall, true);
+    assert.match(event.summary, /外部 MCP 工具因后台非交互审批策略被拦截/);
+    assert.match(event.summary, /Antigravity 主控先拉取外部数据再派单/);
+    assert.ok(event.summary.includes('~/.codex/config.toml 中为可信只读工具设置 approval_mode = "approve"'));
+    fixedSummary ??= event.summary;
+    assert.deepEqual(event, { type: "warning", toolCall: true, summary: fixedSummary });
+    for (const hidden of [secret, privateArgument, privateResponse]) assert.ok(!JSON.stringify(event).includes(hidden));
+  }
+
+  // 3. 轮次审批失败保留失败类型；普通异常保持原提示，顶层审批异常给出警告。
+  for (const type of ["turn.failed", "error"]) {
+    const event = adapter.parseEvent({ type, error: { message: `MCP requires approval ${secret}` },
+      arguments: item.arguments, result: item.result });
+    assert.deepEqual(event, { type: type === "turn.failed" ? type : "warning", summary: fixedSummary });
+    assert.deepEqual(adapter.parseEvent({ type, error: { message: "timeout" } }), {
+      type, summary: type === "turn.failed" ? "Codex 轮次失败" : "Codex 报告执行异常",
+    });
+  }
+}
 
 async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -327,6 +383,7 @@ async function testSelfUpdate(tmpBase, atom) {
 }
 
 async function main() {
+  testCodexMcpApprovalEvents();
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "agent-deck-smoke-"));
   const tmpData = path.join(tmpBase, "data");
   const tmpRepo = path.join(tmpBase, "repo");

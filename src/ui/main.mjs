@@ -192,7 +192,7 @@ function updateInProgress() {
 }
 
 /** 将服务端阶段映射为可读状态，下载长度未知时使用不定进度条。
- * @author 林龙祥
+ * @author BigBlueBaby & AgentDeck Contributors
  * @since 2026-12-02
  */
 function renderInstallStatus(install, starting) {
