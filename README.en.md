@@ -1,0 +1,211 @@
+<div align="center">
+
+<img src="assets/logo.svg" width="92" height="92" alt="AgentDeck Logo" />
+
+# AgentDeck
+
+### Let Antigravity lead. Dispatch heavy coding & blind reviews to Codex and your free model pools.
+
+**Antigravity plans, queries databases, builds, and verifies — while Codex CLI, Magpie, or any OpenAI-compatible gateway runs multi-file edits and independent audits asynchronously.**<br/>
+Follow every milestone on a structured timeline, review PR-style diffs with 1-click single-file rollback, and monitor live 5h/7d remaining quotas so no subscription or free pool goes to waste.
+
+<p>
+  <a href="https://github.com/BigBlueBaby/agent-deck/releases/latest"><img src="https://img.shields.io/github/v/release/BigBlueBaby/agent-deck?style=flat&color=18181b" alt="Latest Release" /></a>
+  <a href="https://github.com/BigBlueBaby/agent-deck/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/BigBlueBaby/agent-deck/ci.yml?label=CI&style=flat" alt="CI Status" /></a>
+  <a href="https://github.com/BigBlueBaby/agent-deck/stargazers"><img src="https://img.shields.io/github/stars/BigBlueBaby/agent-deck?style=flat&color=18181b" alt="GitHub Stars" /></a>
+  <img src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-2563eb?style=flat" alt="Cross Platform" />
+  <img src="https://img.shields.io/badge/Node.js-%3E%3D22.5-16a34a?style=flat" alt="Node >= 22.5" />
+  <a href="https://linux.do/t/topic/3257388"><img src="https://img.shields.io/badge/LINUX%20DO-Community-f59e0b?style=flat&logo=linux&logoColor=white" alt="LINUX DO Community" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/MIT-64748b?style=flat" alt="MIT License" /></a>
+</p>
+
+<p>
+  <a href="README.md">简体中文</a> ·
+  <strong>English</strong> ·
+  <a href="#install-in-30-seconds">Quick Install</a> ·
+  <a href="#highlights">Highlights</a> ·
+  <a href="#how-it-works-in-daily-chat">3-Step Usage</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/BigBlueBaby/agent-deck/issues">Issues</a>
+</p>
+
+<br/>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/tasks-dark.png" />
+  <img src="docs/screenshots/en/tasks-light.png" width="900" alt="AgentDeck Tasks Workbench: live activity stream, progress tracker, and dual-agent telemetry (Light & Dark adaptive)" />
+</picture>
+
+</div>
+
+---
+
+## Why AgentDeck?
+
+If you use **Google Antigravity** as your daily IDE while also paying for a **ChatGPT / Codex subscription**, running **[Magpie](https://github.com/yetone/magpie)** for free/multi-account gateways, or holding **OpenRouter / DeepSeek / Ollama** endpoints — AgentDeck unites them inside Antigravity with zero window switching:
+
+| Daily friction | How AgentDeck solves it |
+| :--- | :--- |
+| Small edits should stay instant, while big refactors waste idle subscriptions | **Value-driven auto-dispatch**: Quick tweaks, DB queries, builds, and Git stay instant in Antigravity; multi-file edits, heavy refactors, and blind reviews dispatch asynchronously |
+| External workers edit multiple files and you worry about bad changes | **PR-style diffs + 1-click single-file rollback**: Inspect color-coded diffs with path allowlist warnings and restore any single file to its pre-run snapshot — no destructive `git reset` |
+| Long worker chats make it hard to tell what actually happened | **Structured Execution Timeline**: Automatically labels Dispatch, Inspection, Implementation, Self-Check, highlighted Round Summary, and Follow-up steps with elapsed offsets (`+2m`) |
+| Hard to track remaining 5h/7d quotas or switch when a plan runs out | **Dual-ring live quotas & auto-failover**: Live 5h/7d remaining rings with reset times, Burst / Balanced / Free-Only modes, and automatic failover to free pools |
+| Will keeping a live dashboard open burn my chat context tokens? | **Zero chat-token overhead**: Polling, diffs, rollbacks, and quota refreshes travel strictly over MCP `app-only` local channels |
+
+> **Honest scope**: If you only use Antigravity by itself and have no Codex subscription, Magpie gateway, or extra API keys, you don't need AgentDeck.
+
+---
+
+## Install in 30 seconds
+
+### Option A · One-Prompt Safe Install (Recommended)
+
+Paste this directly into your **Google Antigravity** chat. Your agent verifies prerequisites, builds and smoke-tests everything first, and installs cleanly without touching your existing config or history:
+
+```text
+Please install the AgentDeck plugin from https://github.com/BigBlueBaby/agent-deck:
+1. Verify local Node.js (>= 22.5.0) and git first; if missing, stop and tell me how to upgrade.
+2. Shallow-clone the repo into a temp directory and run `npm install`, `npm run build:ui`, and `npm run test:smoke`; stop immediately if any step fails.
+3. Run `npm run install:local` to install into `~/.gemini/config/plugins/agent-deck` (preserving existing config and SQLite history under `~/.gemini/antigravity/plugin_data/agent-deck`), then delete the temp directory.
+4. Keep the bundled `rules/AGENTS.md` for smart auto-dispatch (active while enabled, cleanly gone when disabled). [If I prefer manual on-demand dispatch only, switch it to manual mode.]
+5. If `agy` CLI is available, run `agy plugin validate ~/.gemini/config/plugins/agent-deck --strict` and report the install path and detected `codex` CLI status.
+```
+
+> **Effortless future upgrades**: Click the version badge in the bottom-left corner and hit **Upgrade Now** — automatic fast mirror fallback, strict SHA-256 verification, and zero data loss.
+
+<details>
+<summary><strong>Option B · Manual CLI Install (Developers / Contributors)</strong></summary>
+
+```bash
+git clone https://github.com/BigBlueBaby/agent-deck.git
+cd agent-deck
+npm install
+npm run build:ui
+npm run install:local
+```
+
+</details>
+
+---
+
+## Highlights
+
+### 1. PR-Style Diff Review & 1-Click Single-File Rollback
+
+Every modified file is snapshotted before execution. Inspect color-coded diffs with allowlist and secret-leak warnings, and click **Revert file** on any individual file to restore it instantly without touching the rest of your working tree.
+
+<p align="center">
+  <img src="docs/screenshots/en/diff-light.png" width="900" alt="PR-style diff viewer with 1-click single-file safe rollback" />
+</p>
+
+### 2. Structured Execution Timeline
+
+Track every worker step on a clean vertical timeline instead of noisy chat bubbles. AgentDeck automatically identifies **Dispatch, Inspection, Implementation, Self-Check, highlighted Round Summary, and Follow-up** stages with elapsed offsets (`+2m`, `+5m`), quick filters, and 1-click copy.
+
+<p align="center">
+  <img src="docs/screenshots/en/timeline-light.png" width="900" alt="Structured Execution Timeline showing milestone stages, elapsed offsets, and highlighted summaries" />
+</p>
+
+### 3. Live Dual-Ring Quotas & Parallax Dynamic Routing
+
+Opening **Routing & Quotas** refreshes your live Codex 5h & 7d remaining quotas (dual SVG rings with a 1-click **Remaining / Used** toggle and exact reset clocks). Choose **Burst**, **Balanced**, or **Free-Only** powered by [Parallax](https://parallax.zzz.sd/) Pareto scoring strictly intersected with your enabled models — plus a unified usage ledger where any recent run jumps straight to its work order.
+
+<p align="center">
+  <img src="docs/screenshots/en/routing-light.png" width="900" alt="Routing & Quotas: dual SVG remaining quota rings, 3 routing modes, and Parallax matrix" />
+</p>
+
+### 4. Clutter-Free Multi-Provider Setup & 1-Click In-Plugin Self-Upgrade
+
+Scan local Codex CLI, Magpie gateways (pick free/paid models per provider), and any OpenAI-compatible endpoint in one click. Clean settings with zero intrusive `?` clutter — hover any control for practical advice. Rate-limit-free update checks let you upgrade right inside the plugin with automatic mirror failover, strict SHA-256 verification, and automatic rollback on write failure.
+
+<p align="center">
+  <img src="docs/screenshots/en/setup-light.png" width="900" alt="Agents & Setup: Codex CLI, Magpie local gateway model picker, and OpenAI-compatible providers" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/en/update-modal.png" width="900" alt="Built-in update checker and 1-click in-plugin self-upgrade progress bar" />
+</p>
+
+---
+
+## How it works in daily chat
+
+1. **Scan your local engines (30s)**  
+   Open **AgentDeck** in Antigravity (or say `"Open AgentDeck"`), switch to **Agents & Setup**, click **Scan local environment**, and toggle the Codex account, Magpie models, or custom gateways you want to use.
+2. **Chat normally — or invoke explicitly anytime**  
+   With the plugin enabled, Antigravity automatically splits heavy coding/review tasks, pops open the live workbench, and appends a 1-line status footer. You can also ask directly:
+   - `"Use AgentDeck to refactor these 5 files in src/auth and show me live diffs"`
+   - `"Run an independent read-only security audit on my uncommitted changes via AgentDeck"`
+   - `"Use AgentDeck's free channel to add unit tests for src/utils"`
+3. **Trace the Timeline, review diffs & close cleanly**  
+   Follow progress on the **Timeline**, inspect diffs or revert any individual file in one click, and let Antigravity run final checks and close the work order cleanly.
+
+---
+
+## Architecture
+
+Cleanly decoupled into **`Adapter` + `Provider` + `Guardrail`** layers. Adding a new CLI runner (Claude Code, OpenCode, Aider) takes ~50 lines by extending [`BaseAdapter`](src/adapters/base_adapter.mjs) — see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-en-dark.svg" />
+    <img src="docs/assets/architecture-en-light.svg" width="900" alt="AgentDeck Architecture: Antigravity orchestrates through AgentDeck local MCP server and BaseAdapter to Codex, Magpie, and OpenAI-compatible gateways while driving the zero-token MCP App UI" />
+  </picture>
+</p>
+
+---
+
+## FAQ
+
+<details>
+<summary><strong>Can I use AgentDeck without a paid ChatGPT / Codex subscription?</strong></summary>
+
+Yes. Turn off **Enable official Codex account** in **Agents & Setup**, select Magpie free models or add any OpenAI-compatible gateway (OpenRouter, DeepSeek, OneAPI, local Ollama), and switch to **Free-Only** or your preferred mode. (`@openai/codex` CLI is still used locally as the execution runner — no paid login required.)
+
+</details>
+
+<details>
+<summary><strong>Does it modify my global Antigravity rules?</strong></summary>
+
+No. Routing rules live strictly inside the plugin's own `rules/AGENTS.md` — active while AgentDeck is enabled, cleanly gone the moment you disable or uninstall it.
+
+</details>
+
+<details>
+<summary><strong>What if a worker edits the wrong file?</strong></summary>
+
+Every work order enforces `allowedPaths` allowlists and captures pre-run snapshots. Flagged out-of-scope edits or potential secret leaks are highlighted immediately, and any single file can be restored with **Revert file**.
+
+</details>
+
+<details>
+<summary><strong>Where are my API keys and history stored?</strong></summary>
+
+100% locally under `~/.gemini/antigravity/plugin_data/agent-deck/` with zero cloud telemetry. Keys are masked before ever reaching the UI, and the bundled frontend makes zero external requests.
+
+</details>
+
+---
+
+## Changelog & Star History
+
+- Full bilingual release history: [**CHANGELOG.md**](CHANGELOG.md) · [**GitHub Releases**](https://github.com/BigBlueBaby/agent-deck/releases)
+- Community & feedback: [**LINUX DO Thread**](https://linux.do/t/topic/3257388) · [**GitHub Issues**](https://github.com/BigBlueBaby/agent-deck/issues)
+- If AgentDeck helps you get more out of your subscriptions and agent workflow, a Star means a lot!
+
+<p align="center">
+  <a href="https://www.star-history.com/#BigBlueBaby/agent-deck&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=BigBlueBaby/agent-deck&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=BigBlueBaby/agent-deck&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=BigBlueBaby/agent-deck&type=Date" width="840" />
+    </picture>
+  </a>
+</p>
+
+---
+
+<p align="center">
+  MIT License © 2026 <a href="https://github.com/BigBlueBaby">BigBlueBaby</a> & AgentDeck Contributors
+</p>

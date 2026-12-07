@@ -28,7 +28,7 @@ const INCLUDE_ITEMS = [
   "package.json",
   "LICENSE",
   "README.md",
-  "README.zh-CN.md",
+  "README.en.md",
   "assets",
   "rules",
   "skills",

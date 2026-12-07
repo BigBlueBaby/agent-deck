@@ -48,13 +48,17 @@
 
 ---
 
-## 四、文案与更新日志铁律
+## 四、文案、README 与更新日志铁律
 
-1. **中文优先，附完整英文对照**（`CHANGELOG.md` 与 GitHub Releases 同步保持双语）。
+1. **默认中文主页 + 完整英文对照**：
+   - 仓库根目录 `README.md` 默认为**简体中文**（贴合核心用户群体），英文版独立维护在 `README.en.md`；`CHANGELOG.md` 与 GitHub Releases 同样保持中文优先 + 英文对照。
 2. **说人话，写给真实用户看**：
    - 直接说清「原来哪里不好用 / 报什么错 → 现在改成什么样、用起来有什么变化」。
    - 禁止堆砌内部文件名、SQL 关键字、架构黑话（如“事务化原子暂存”“帕累托遥测口径”）或竞品比较词。
-3. **架构图用双主题手绘矢量 SVG**：
+3. **README 双语高清展示图铁律**：
+   - 中英文 README 的界面截图**必须语言一致**：中文截图存于 `docs/screenshots/*.png`，英文截图存于 `docs/screenshots/en/*.png`。
+   - 严禁把 E2E 回归测试的 `1x` 脏数据截图（含测试 Toast、`mod_12.mjs` 假行、过时版本号或滚偏截断的画面）直接当作 README 配图；必须通过 `npm run capture:readme` 以 **2x Retina 高清 + 精致展示框** 生成真实、纯净、突出核心特色的最新截图。
+4. **架构图用双主题手绘矢量 SVG**：
    - README 架构图统一使用 `docs/assets/architecture-{zh,en}-{light,dark}.svg` + `<picture>` 自适应，禁用 GitHub 易裁剪中文的 Mermaid 图。
 
 ---
@@ -66,7 +70,7 @@
 
 ---
 
-## 六、每次开发、验收与发版的强制 6 步流水线
+## 六、每次开发、验收与发版的强制 7 步流水线
 
 每次改动推送和发版，**缺一不可**：
 
@@ -78,9 +82,12 @@
    - `npm run pack:release`（生成 `release-assets/agent-deck-v<x.y.z>.tar.gz` 与 `SHA256SUMS.txt`）
    - `npm run test:ui`（真 Chrome 440/1024/1440px × 亮/暗双主题零横滚、零 JS 异常、零 `?` 图标、零重复提示）
    - `npm run validate`（`agy plugin validate . --strict` 返回 `[ok]`）
-4. **以真实用户视角逐图目视验收**：
-   - 亲自打开审验每一张受影响页面的真浏览器截图（含进度条、弹框、设置页、执行脉络、18px 小图标），发现难看、拥挤、截断、对齐瑕疵当场返工重测，合格后刷新 `docs/screenshots/`。
-5. **规范提交并发布含升级包的 GitHub Release**：
+4. **每次升级必查 README 与双语高清截图（不可跳过）**：
+   - 站在首次打开 GitHub 仓库的真实用户视角核查 `README.md`（中文默认）与 `README.en.md`（英文）：新增亮点是否上墙、安装与上手命令是否仍然准确、徽章/链接是否全部有效、中英两版描述是否同步。
+   - 若本次改动涉及界面、图标、新功能、文案或版本号展示，必须运行 `npm run capture:readme` 同步刷新 `docs/screenshots/*.png`（中文）与 `docs/screenshots/en/*.png`（英文）2x 高清截图。
+5. **以真实用户视角逐图目视验收**：
+   - 亲自打开审验每一张受影响页面的真浏览器截图（含进度条、弹框、设置页、执行脉络、Diff 回滚、18px 小图标以及 README 双语高清展示图），发现模糊、难看、拥挤、截断、残余 Toast 或对齐瑕疵当场返工重测。
+6. **规范提交并发布含升级包的 GitHub Release**：
    - 确认作者为 `BigBlueBaby`，推送后通过 `gh release create v<x.y.z> release-assets/agent-deck-v<x.y.z>.tar.gz release-assets/SHA256SUMS.txt` 发布双语 Release。
-6. **核验线上闭环**：
+7. **核验线上闭环**：
    - 等待并确认 GitHub Actions CI **全绿**；如涉及更新器改动，必须在临时目录实测真实下载与 SHA-256 校验通过后再交付。

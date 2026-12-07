@@ -33,6 +33,7 @@
   },
   "scripts": {
     "build:ui": "node scripts/build-ui.mjs",
+    "capture:readme": "node scripts/capture-readme-screenshots.mjs",
     "test:smoke": "node scripts/smoke-test.mjs",
     "test:ui": "node scripts/ui-e2e-test.mjs",
     "test": "npm run build:ui && npm run test:smoke && npm run test:ui",

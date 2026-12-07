@@ -24,7 +24,8 @@ const MAX_NOTES_CHARS = 8_000;
 const MAX_BUNDLE_BYTES = 25 * 1024 * 1024;
 const VERSION_PATTERN = /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/i;
 const RELEASE_ENTRIES = new Set([
-  "plugin.json", "mcp_config.json", "package.json", "LICENSE", "README.md", "README.zh-CN.md", "CHANGELOG.md",
+  // 同时识别新旧英文/中文文档路径，使旧中文副本进入备份和废弃文件清理流程。
+  "plugin.json", "mcp_config.json", "package.json", "LICENSE", "README.md", "README.en.md", "README.zh-CN.md", "CHANGELOG.md",
   "assets", "rules", "skills", "src", "dist", "scripts",
 ]);
 const RELEASE_ENTRIES_FOLDED = new Set([...RELEASE_ENTRIES].map((entry) => entry.toLowerCase()));

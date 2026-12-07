@@ -1,78 +1,83 @@
 <div align="center">
 
-<img src="assets/logo.svg" width="96" height="96" alt="AgentDeck" />
+<img src="assets/logo.svg" width="92" height="92" alt="AgentDeck 图标" />
 
 # AgentDeck
 
-### Let Antigravity lead. Dispatch heavy coding & blind reviews to Codex and your free model pools.
+### 让 Antigravity 当主控大脑，把重活无缝派给你手里的 Codex 和免费模型池
 
-**Antigravity plans, queries databases, builds, and reviews — while Codex CLI, Magpie, or any OpenAI-compatible gateway runs multi-file edits and independent audits asynchronously.**<br/>
-Watch live progress, inspect PR-style diffs with 1-click single-file rollback, track live 5h/7d remaining quotas, and make every subscription & free pool count.
+**写方案、查库、跑编译、把关验收交给 Antigravity；多文件开发、大段重构与独立代码盲审异步派给 Codex CLI、Magpie 或任意 OpenAI 兼容网关。**<br/>
+实时看执行脉络、红绿 Diff 一键单文件回滚、5 小时 / 7 天剩余额度一眼看清——付费订阅和免费模型池全部用满不浪费。
 
 <p>
-  <a href="https://github.com/BigBlueBaby/agent-deck/releases/latest"><img src="https://img.shields.io/github/v/release/BigBlueBaby/agent-deck?style=flat&color=18181b" alt="Latest Release" /></a>
-  <a href="https://github.com/BigBlueBaby/agent-deck/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/BigBlueBaby/agent-deck/ci.yml?label=CI&style=flat" alt="CI Status" /></a>
+  <a href="https://github.com/BigBlueBaby/agent-deck/releases/latest"><img src="https://img.shields.io/github/v/release/BigBlueBaby/agent-deck?style=flat&color=18181b" alt="最新版本" /></a>
+  <a href="https://github.com/BigBlueBaby/agent-deck/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/BigBlueBaby/agent-deck/ci.yml?label=CI&style=flat" alt="CI 状态" /></a>
   <a href="https://github.com/BigBlueBaby/agent-deck/stargazers"><img src="https://img.shields.io/github/stars/BigBlueBaby/agent-deck?style=flat&color=18181b" alt="GitHub Stars" /></a>
-  <img src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-2563eb?style=flat" alt="Cross Platform" />
+  <img src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-2563eb?style=flat" alt="全平台支持" />
   <img src="https://img.shields.io/badge/Node.js-%3E%3D22.5-16a34a?style=flat" alt="Node >= 22.5" />
-  <a href="https://linux.do"><img src="https://img.shields.io/badge/LINUX%20DO-Community-f59e0b?style=flat&logo=linux&logoColor=white" alt="LINUX DO Community" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/MIT-64748b?style=flat" alt="MIT License" /></a>
+  <a href="https://linux.do/t/topic/3257388"><img src="https://img.shields.io/badge/LINUX%20DO-社区开源-f59e0b?style=flat&logo=linux&logoColor=white" alt="LINUX DO 社区讨论" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/MIT-64748b?style=flat" alt="MIT 开源协议" /></a>
 </p>
 
 <p>
-  <strong>English</strong> ·
-  <a href="README.zh-CN.md">简体中文</a> ·
-  <a href="#install-in-30-seconds">Quick Install</a> ·
-  <a href="#how-it-works-in-daily-chat">Usage</a> ·
-  <a href="#highlights">Highlights</a> ·
-  <a href="#architecture">Architecture</a> ·
-  <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/BigBlueBaby/agent-deck/issues">Issues</a>
+  <strong>简体中文</strong> ·
+  <a href="README.en.md">English</a> ·
+  <a href="#30-秒安全安装">快速安装</a> ·
+  <a href="#核心特色">核心特色</a> ·
+  <a href="#装好后怎么用">3 步上手</a> ·
+  <a href="#整体架构">整体架构</a> ·
+  <a href="CHANGELOG.md">更新日志</a> ·
+  <a href="https://github.com/BigBlueBaby/agent-deck/issues">反馈问题</a>
 </p>
 
 <br/>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tasks-dark.png" />
-  <img src="docs/screenshots/tasks-light.png" width="900" alt="AgentDeck Tasks Workbench: live activity stream, PR-style diff review, and dual-agent telemetry" />
+  <img src="docs/screenshots/tasks-light.png" width="900" alt="AgentDeck 工单台主视图：实时执行动态、工单进度与双端用量检查器（亮/暗双主题自适应）" />
 </picture>
 
 </div>
 
 ---
 
-## Is AgentDeck for you?
+## AgentDeck 解决什么痛点？
 
-If you use **Google Antigravity** as your daily IDE while also paying for a **ChatGPT / Codex plan**, running **[Magpie](https://github.com/yetone/magpie)** for free/multi-account gateways, or holding **OpenRouter / DeepSeek / Ollama** endpoints — AgentDeck connects them into one seamless local workflow:
+如果你平时主力用 **Google Antigravity** 写代码，同时手里还开着 **ChatGPT / Codex 订阅**、本地跑着 **[Magpie](https://github.com/yetone/magpie)** 多账号/免费网关，或者存着 **OpenRouter / DeepSeek / Ollama** 接口——平时要么来回切窗口复制粘贴，要么会员额度放着过期。
 
-- **Smart work split**: Small single-file tweaks, DB queries, builds, and Git ops stay instant inside Antigravity. Multi-file refactors, heavy SQL/logic edits, and independent cross-model audits dispatch cleanly to external workers.
-- **Visual diff & 1-file rollback**: Every work order streams live steps and PR-style diffs. Don't like one edited file? Restore just that single file to its pre-run snapshot in one click — no destructive `git reset`.
-- **Zero lock-in to any subscription**: Mix official Codex accounts (Plus / Pro / Team / API), Magpie free/paid channels, or any OpenAI-compatible gateway. When your primary quota hits 100%, AgentDeck can fail over automatically to free channels.
-- **Zero chat-token overhead**: Dashboard polling, diff loading, rollback, and live quota checks all travel over MCP `app-only` channels — burning **zero** conversation context tokens.
+AgentDeck 作为长在 Antigravity 里的原生轻量插件，帮你把它们串成一条顺手流水线：
 
-> **Honest scope**: If you only use Antigravity by itself and have no Codex subscription, Magpie gateway, or extra API keys, you don't need AgentDeck.
+| 常见痛点 | AgentDeck 怎么解决 |
+| :--- | :--- |
+| 小改动不想折腾、大改动又想吃满外部额度 | **智能拆单分流**：单文件微调、查库、编译与 Git 运维留在 Antigravity 秒办；多文件改造、大段 SQL/重构与独立代码盲审自动拆单派给外部执行器 |
+| 外部模型改了一堆文件，看不清也怕改坏 | **红绿 Diff + 单文件安全回滚**：每张工单实时展示改动和路径白名单告警，单个文件不满意一键恢复到改动前快照，绝不伤及无辜文件 |
+| 聊天记录一长根本看不清执行器干到哪一步 | **全新「执行脉络」垂直时间轴**：自动识别派单、勘察、实现、自检、交卷总结和返工轮次，标出每步耗时增量，支持只看交卷总结和一键复制 |
+| 不知道付费额度还剩多少、用完了还要手动切模型 | **双环实时剩余额度 + 自动兜底**：5 小时 / 7 天剩余额度与重置时刻一眼看清；支持性能优先、均衡省流、仅免费通道三档自动选模，主通道满额自动切免费池 |
+| 开着侧边栏会不会一直消耗对话上下文？ | **零对话 Token 消耗**：所有进度轮询、看 Diff、单文件回滚与查剩余额度均走 MCP `app-only` 本地通道，不占主对话一分钱上下文 |
+
+> **坦诚说边界**：如果你只用 Antigravity 自己写代码，手里没有额外的 Codex 订阅、Magpie 本地网关或第三方模型 API，那你**不需要**安装它。
 
 ---
 
-## Install in 30 seconds
+## 30 秒安全安装
 
-### Option A · One-Prompt Safe Install (Recommended)
+### 方式一：发一句话给 Antigravity 自动装好（推荐）
 
-Paste this directly into your **Google Antigravity** chat. Your agent verifies prerequisites, builds and smoke-tests everything first, and installs cleanly without touching your existing config or history:
+直接把下面整段发给你的 Antigravity 对话框。它会先核对 Node.js 版本、跑完构建与冒烟测试再安装，**全程不覆盖你原有的配置和工单历史**：
 
 ```text
-Please install the AgentDeck plugin from https://github.com/BigBlueBaby/agent-deck:
-1. Verify local Node.js (>= 22.5.0) and git first; if missing, stop and tell me how to upgrade.
-2. Shallow-clone the repo into a temp directory and run `npm install`, `npm run build:ui`, and `npm run test:smoke`; stop immediately if any step fails.
-3. Run `npm run install:local` to install into `~/.gemini/config/plugins/agent-deck` (preserving existing config and SQLite history under `~/.gemini/antigravity/plugin_data/agent-deck`), then delete the temp directory.
-4. Keep the bundled `rules/AGENTS.md` for smart auto-dispatch (active while enabled, cleanly gone when disabled). [If I prefer manual on-demand dispatch only, switch it to manual mode.]
-5. If `agy` CLI is available, run `agy plugin validate ~/.gemini/config/plugins/agent-deck --strict` and report the install path and detected `codex` CLI status.
+帮我安装 https://github.com/BigBlueBaby/agent-deck 的 AgentDeck 插件：
+1. 先检查本机 Node.js（>= 22.5.0）和 git；不满足立即停止并告知升级方式。
+2. 浅克隆仓库到临时目录，依次执行 `npm install`、`npm run build:ui` 和 `npm run test:smoke`；任一步失败立即停止并报告原因。
+3. 执行 `npm run install:local` 安装到 `~/.gemini/config/plugins/agent-deck`（保留 `~/.gemini/antigravity/plugin_data/agent-deck` 下的已有配置与工单历史），清理临时目录。
+4. 协同规则默认保留插件自带的 `rules/AGENTS.md`（启用自动生效，停用自动消失）。【如果我只想手动点名才触发，请改为手动按需模式。】
+5. 若本机有 `agy` CLI，执行 `agy plugin validate ~/.gemini/config/plugins/agent-deck --strict` 校验，然后汇报安装路径与本机 `codex` CLI 检测结果。
 ```
 
-> Future upgrades happen right inside the plugin: click the version pill in the bottom-left corner and hit **Upgrade Now** — with automatic mirror fallback when GitHub is slow, strict SHA-256 verification, and zero data loss.
+> **后续升级无需重装**：点插件左下角版本号 → 点 **「立即升级」** 即可在插件内一键完成下载（直连慢时自动切换免费加速镜像）、SHA-256 严格校验和无损覆盖安装。
 
 <details>
-<summary><strong>Option B · Manual CLI Install (Developers / Contributors)</strong></summary>
+<summary><strong>方式二：手动命令行安装（开发者 / 贡献者）</strong></summary>
 
 ```bash
 git clone https://github.com/BigBlueBaby/agent-deck.git
@@ -86,98 +91,110 @@ npm run install:local
 
 ---
 
-## How it works in daily chat
+## 核心特色
 
-**1. Scan your local engines (30s)**  
-Open **AgentDeck** in Antigravity (or say `"Open AgentDeck"`), switch to **Agents & Setup**, click **Scan local environment**, and toggle the Codex account, Magpie models, or custom gateways you want to use.
+### 1. 红绿 Diff 审阅 + 单文件一键安全回滚
 
-**2. Chat normally — or invoke explicitly anytime**  
-With the plugin enabled, Antigravity automatically splits heavy coding/review tasks, pops open the live AgentDeck workbench, and appends a 1-line status footer. You can also ask directly:
-- `"Use AgentDeck to refactor these 5 files in src/auth and show me live diffs"`
-- `"Run an independent read-only security audit on my uncommitted changes via AgentDeck"`
-- `"Use AgentDeck's free channel to add unit tests for src/utils"`
-
-**3. Follow the Execution Timeline, inspect diffs & close cleanly**  
-Trace every worker milestone, elapsed offset, and highlighted round summary on the vertical **Timeline**, review color-coded diffs, revert any individual file in one click, and let Antigravity verify tests and close the work order cleanly.
-
----
-
-## Highlights
-
-### Live Remaining Quotas & Dynamic Routing
-
-Opening **Routing & Quotas** refreshes your live Codex 5h & 7d remaining quotas (dual SVG ring gauges with a 1-click **Remaining / Used** toggle and exact reset clocks). Pick between **Burst**, **Balanced**, and **Free-Only** modes — powered by [Parallax](https://parallax.zzz.sd/) Pareto scoring intersected strictly with your enabled models.
+执行器每改完一个文件都会保留改动前快照。点开任意文件即可查看 PR 风格红绿差异，越界文件或疑似密钥会立刻标红告警；哪一个文件改得不合心意，直接点 **安全回滚** 瞬间只还原这一个文件，无需 `git reset`。
 
 <p align="center">
-  <img src="docs/screenshots/routing-light.png" width="880" alt="Routing & Quotas: dual SVG remaining quota rings, 3 modes, and Parallax matrix" />
+  <img src="docs/screenshots/diff-light.png" width="900" alt="PR 风格红绿 Diff 与单文件一键安全回滚" />
 </p>
 
-### Clutter-Free Hover Guidance & 1-Click In-Plugin Self-Upgrade
+### 2. 全新「执行脉络」垂直时间轴
 
-Clean, minimal settings with zero intrusive `?` badges — simply hover any toggle, protocol choice, or preset for practical plain-language advice. Built-in rate-limit-free update checks let you **upgrade directly inside the plugin in one click** — automatically falling back to fast GitHub mirrors when direct access is slow, enforcing strict `SHA-256` verification, and preserving all local configs and SQLite history.
+彻底告别千篇一律的流水账聊天。系统自动识别每条汇报的角色与阶段（**Antigravity 派单 → 接单勘察 → 代码实现 → 自检核对 → 高亮交卷总结 → 主控返工**），同步标注紧凑时刻与耗时增量（如 `+2m`、`+5m`），支持按轮次/仅看交卷总结快速筛选与单条一键复制。
 
-<table>
-<tr>
-<td width="50%">
-  <img src="docs/screenshots/setup-light.png" alt="Agents & Setup" />
-</td>
-<td width="50%">
-  <img src="docs/screenshots/update-modal.png" alt="Built-in Update Checker Modal" />
-</td>
-</tr>
-</table>
+<p align="center">
+  <img src="docs/screenshots/timeline-light.png" width="900" alt="执行脉络垂直时间轴：清晰划分阶段、耗时增量与高亮交卷总结" />
+</p>
+
+### 3. 双环实时剩余额度 + Parallax 动态选模
+
+切到 **策略与用量** 自动拉取 Codex 官方实时剩余额度（5 小时 / 7 天双环仪表，一键切换「剩余 / 已用」并精确标出重置时刻）。提供 **性能优先（Burst）**、**均衡省流（Balanced）**、**仅免费通道（Free-Only）** 三档策略，并结合 [Parallax](https://parallax.zzz.sd/) 公开评测只在你**实际勾选的模型池**里挑性价比最优档位；底部历史消耗账本与工单明细同口径对齐，点任意轮次直达对应工单。
+
+<p align="center">
+  <img src="docs/screenshots/routing-light.png" width="900" alt="策略与用量：5 小时与 7 天双环实时剩余额度、三档调度模式与 Parallax 选模矩阵" />
+</p>
+
+### 4. 极简多渠道设置 + 插件内一键安全自更新
+
+一键扫描本机 Codex CLI、Magpie 本地网关（按渠道自由勾选免费/付费模型）与 OpenRouter / DeepSeek / Ollama 等兼容网关；界面清爽无满屏问号，鼠标移入即可看大白话说明。内建免限流版本检查，发现新版可在插件内直接一键升级——支持多镜像自动故障转移、SHA-256 严格校验与失败自动回滚。
+
+<p align="center">
+  <img src="docs/screenshots/setup-light.png" width="900" alt="执行器与设置中心：Codex CLI、Magpie 本地网关免费模型勾选与 OpenAI 兼容供应商" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/update-modal.png" width="900" alt="内置版本检查与插件内一键安全自更新进度条" />
+</p>
 
 ---
 
-## Architecture
+## 装好后怎么用
 
-Cleanly decoupled into **`Adapter` + `Provider` + `Guardrail`** layers. Adding a new CLI runner (Claude Code, OpenCode, Aider) takes ~50 lines by extending [`BaseAdapter`](src/adapters/base_adapter.mjs) — see [CONTRIBUTING.md](CONTRIBUTING.md).
+1. **30 秒扫描本机通道**  
+   打开 Antigravity 侧边栏里的 **AgentDeck**（或直接发一句「打开 AgentDeck」）→ 切到左侧第 3 个图标 **执行器与设置** → 点右上角 **一键扫描本机环境**，按需勾选你要启用的 Codex 官方账号、Magpie 模型或自定义网关。
+2. **平时正常聊天即可（也能随时点名）**  
+   启用插件后，内置规则会自动判断何时拆单分流、自动弹出实时进度面板，并在回复末尾附一行「协同状态」；你也可以随时直接点名：
+   - `用 AgentDeck 帮我重构 src/auth 下的 5 个文件，我要看实时 Diff`
+   - `用 AgentDeck 对当前未提交的代码做一次独立只读盲审，重点查安全与边界`
+   - `用 AgentDeck 的免费模型帮我给这几个工具文件补齐单元测试`
+3. **看脉络、审 Diff、一键回滚或验收结单**  
+   在「执行脉络」里一眼掌握执行节奏，在「改动」页逐文件审 Diff 或单文件安全回滚，最后由 Antigravity 统一复核测试并验收结单。
+
+---
+
+## 整体架构
+
+底层按 **`Adapter（执行器） + Provider（供应商发现） + Guardrail（安全红线）`** 三层解耦。接入 Claude Code、OpenCode、Aider 等新执行器只需继承 [`BaseAdapter`](src/adapters/base_adapter.mjs) 编写约 50 行代码，欢迎查看 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-en-dark.svg" />
-    <img src="docs/assets/architecture-en-light.svg" width="900" alt="AgentDeck Architecture: Antigravity orchestrates through AgentDeck local MCP server and BaseAdapter to Codex, Magpie, and OpenAI-compatible gateways while driving the zero-token MCP App UI" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-zh-dark.svg" />
+    <img src="docs/assets/architecture-zh-light.svg" width="900" alt="AgentDeck 整体架构：Antigravity 主控端经 AgentDeck 本地 MCP 引擎与 BaseAdapter 路由到 Codex、Magpie 与任意 OpenAI 兼容网关，并通过零 Token app-only 通道驱动可视化工作台" />
   </picture>
 </p>
 
 ---
 
-## FAQ
+## 常见问题
 
 <details>
-<summary><strong>Can I use AgentDeck without a paid ChatGPT / Codex subscription?</strong></summary>
+<summary><strong>没有 ChatGPT / Codex 付费订阅也能用吗？</strong></summary>
 
-Yes. Turn off **Enable official Codex account** in **Agents & Setup**, select Magpie free models or add any OpenAI-compatible gateway (OpenRouter, DeepSeek, OneAPI, local Ollama), and switch to **Free-Only** or your preferred mode.
+可以。在「执行器与设置」里关闭 **启用 Codex 官方账号通道**，只勾选 Magpie 免费渠道或添加任意 OpenAI 兼容网关（OpenRouter / DeepSeek / OneAPI / 本地 Ollama），配合 **仅免费通道** 或自定义模型即可完全独立运行（当前底层通过 `codex exec` 驱动，本机需安装 `@openai/codex` CLI，无需登录官方账号）。
 
 </details>
 
 <details>
-<summary><strong>Does it modify my global Antigravity rules?</strong></summary>
+<summary><strong>启用插件会修改我原来的全局 Antigravity 规则吗？</strong></summary>
 
-No. Routing rules live strictly inside the plugin's own `rules/AGENTS.md` — active while AgentDeck is enabled, cleanly gone the moment you disable or uninstall it.
-
-</details>
-
-<details>
-<summary><strong>What if a worker edits the wrong file?</strong></summary>
-
-Every work order enforces `allowedPaths` allowlists and captures pre-run snapshots. Flagged out-of-scope edits or potential secret leaks are highlighted immediately, and any single file can be restored with **Revert file**.
+不会。AgentDeck 的协同分流规则完全封装在插件目录自身的 `rules/AGENTS.md` 内——启用插件自动生效，停用或卸载插件立刻干净消失，零全局残留。
 
 </details>
 
 <details>
-<summary><strong>Where are my API keys and history stored?</strong></summary>
+<summary><strong>外部执行器改坏了代码或越界改了别的文件怎么办？</strong></summary>
 
-100% locally under `~/.gemini/antigravity/plugin_data/agent-deck/` with zero cloud telemetry. Keys are masked before ever reaching the UI.
+每张工单都有 `allowedPaths` 路径白名单与改动前快照。一旦出现越界文件或疑似硬编码密钥，界面会立刻标红告警；你可以直接在「改动」页对任意单个文件点击 **安全回滚** 恢复原状。
+
+</details>
+
+<details>
+<summary><strong>隐私与 API Key 安全吗？</strong></summary>
+
+100% 本地运行，无任何云端中转或遥测上报。所有配置与 SQLite 审计记录仅存于本机 `~/.gemini/antigravity/plugin_data/agent-deck/`，API Key 向界面返回时自动脱敏掩码，前端单文件零外链。
 
 </details>
 
 ---
 
-## Changelog & Star History
+## 更新日志与 Star 历史
 
-- Full bilingual release history: [**CHANGELOG.md**](CHANGELOG.md) · [**GitHub Releases**](https://github.com/BigBlueBaby/agent-deck/releases)
-- If AgentDeck helps you get more out of your subscriptions and agent workflow, a Star means a lot!
+- 完整双语更新日志：[**CHANGELOG.md**](CHANGELOG.md) · [**GitHub Releases**](https://github.com/BigBlueBaby/agent-deck/releases)
+- 社区交流与反馈：[**LINUX DO 开源讨论帖**](https://linux.do/t/topic/3257388) · [**GitHub Issues**](https://github.com/BigBlueBaby/agent-deck/issues)
+- 如果 AgentDeck 帮你把订阅额度和免费池真正用起来了，欢迎点一颗 Star 见证它持续成长！
 
 <p align="center">
   <a href="https://www.star-history.com/#BigBlueBaby/agent-deck&Date">

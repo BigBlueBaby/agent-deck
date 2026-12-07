@@ -6,7 +6,7 @@ import { createTarGz } from "../src/core/tar_bundle.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const entries = [
-  "plugin.json", "mcp_config.json", "package.json", "LICENSE", "README.md", "README.zh-CN.md", "CHANGELOG.md",
+  "plugin.json", "mcp_config.json", "package.json", "LICENSE", "README.md", "CHANGELOG.md",
   "assets", "rules", "skills", "src", "dist/workbench.html", "scripts/install-local.mjs",
 ];
 
