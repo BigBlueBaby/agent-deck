@@ -43,3 +43,8 @@
 - **频次**：`Seen 1× (2026-12-02)` · **修复提交**：`8f61983`
 - **事故经过**：从旧表迁移的 `usage_ledger` 记录 `id IS NULL`，导致「最近轮次」倒序错乱；同时 `COALESCE(..., 0)` 把未采集到的 `5h/7d` 额度虚构成 `0%`，造成账本与工单明细不一致。
 - **正确做法（Done right）**：统一按 `ORDER BY created_at DESC, rowid DESC` 排序；未观测额度保持 `null`（界面显示 `—`），且执行器、遥测、数据库与检查器四处口径严格一致。
+
+### L-007 · macOS 临时目录 `/var` 指向 `/private/var`，测试路径比对须用 `fs.realpathSync`
+- **频次**：`Seen 1× (2026-12-07)` · **发现渠道**：三平台 CI 矩阵首次运行 `macos-latest`
+- **事故经过**：`smoke-test.mjs` 模拟自更新写盘失败时，用未 `realpath` 的 `os.tmpdir()` 路径比对 `updater.mjs` 内部已 `realpathSync` 的目标路径，在 macOS 上因 `/var → /private/var` 软链接不相等导致故障注入未命中。
+- **正确做法（Done right）**：任何基于 `os.tmpdir()` 的跨平台路径断言或桩函数匹配，统一先做 `fs.realpathSync` 归一化，并通过 GitHub Actions 三平台 CI 矩阵持续守门。

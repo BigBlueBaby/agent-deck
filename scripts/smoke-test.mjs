@@ -322,8 +322,9 @@ async function testSelfUpdate(tmpBase, atom) {
     writeFiles(appRoot, { "dist/workbench.html": "keep-ui", "src/server.mjs": "keep-server", "rules/AGENTS.md": "keep-mode" });
     fs.unlinkSync(path.join(appRoot, "assets/new.txt"));
     const copyFile = fs.copyFileSync;
+    const realServerPath = path.join(fs.realpathSync(appRoot), "src/server.mjs");
     fs.copyFileSync = (from, to, ...args) => {
-      if (to === path.join(appRoot, "src/server.mjs") && from.includes(`${path.sep}staging-`)) {
+      if ((to === path.join(appRoot, "src/server.mjs") || to === realServerPath) && from.includes(`${path.sep}staging-`)) {
         fs.writeFileSync(to, "partial-write");
         throw new Error("simulated disk write failure");
       }
