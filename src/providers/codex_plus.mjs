@@ -14,6 +14,25 @@ export function resolveCodexHome(config) {
     path.join(os.homedir(), ".codex"));
 }
 
+/**
+ * 只读判定登录方式，仅返回固定状态，绝不暴露凭据或账号信息。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+export function readCodexAuthStatus(config) {
+  let auth;
+  try {
+    auth = JSON.parse(fs.readFileSync(path.join(resolveCodexHome(config), "auth.json"), "utf8"));
+    if (!auth || typeof auth !== "object" || Array.isArray(auth)) return "invalid";
+  } catch (error) {
+    if (error.code !== "ENOENT") return "invalid";
+  }
+  const present = (value) => typeof value === "string" && value.trim().length > 0;
+  if (present(auth?.tokens?.access_token)) return "chatgpt";
+  if (present(auth?.OPENAI_API_KEY) || present(process.env.OPENAI_API_KEY)) return "api_key";
+  return "missing";
+}
+
 /** 归一化供应商公开的推理档位。 */
 export function readEfforts(values) {
   if (!Array.isArray(values)) return [];
@@ -71,7 +90,10 @@ export async function detectCodexRuntime(config) {
     models: readCodexPlusModels(codexHome),
     codexHomeExists: fs.existsSync(codexHome),
     modelsCacheExists: fs.existsSync(path.join(codexHome, "models_cache.json")),
+    codexHomeSource: runtime?.codexHome ? "config" : process.env.CODEX_HOME ? "env" : "default",
+    authStatus: readCodexAuthStatus(config),
   };
+  result.modelsCount = result.models.length;
   if (runtime?.enabled === false) return result;
 
   // 1. 显式配置独立验证，自动探测优先 npm 入口再查 PATH，避免执行 Windows shim。

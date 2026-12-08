@@ -18,6 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { previewRoutingMatrix } from "../src/core/router.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -127,6 +128,12 @@ function buildMockData() {
       schemaVersion: 2,
       source: "parallax",
       syncedAt: now,
+      eligibleModels: [
+        { provider: "codex-plus", model: "gpt-6.2-sol", efforts: ["medium", "high", "xhigh"], isFreeChannel: false },
+        { provider: "codex-plus", model: "gpt-6.2-astra", efforts: ["high", "xhigh"], isFreeChannel: false },
+        { provider: "magpie", model: "auto/deepseek-v4.1-flash", efforts: ["max"], isFreeChannel: true },
+        { provider: "magpie", model: "group/gpt-6.2-sol", efforts: ["high"], isFreeChannel: false },
+      ],
       slots: {
         plusFlagship: { provider: "codex-plus", model: "gpt-6.2-astra", reasoningEffort: "high", intelligence: 60.1, costPerTask: 2.07, latency: 20.1, reason: "Parallax 动态选型" },
         plusPrimary: { provider: "codex-plus", model: "gpt-6.2-sol", reasoningEffort: "high", intelligence: 54.9, costPerTask: 0.56, latency: 12.3, reason: "Parallax 动态选型" },
@@ -141,7 +148,7 @@ function buildMockData() {
     config: {
       schemaVersion: 2,
       ui: { locale: "zh-CN", sidebarWidth: 268, sidebarCollapsed: false, pollRunningMs: 3000, pollIdleMs: 15000 },
-      routing: { quotaMode: "burst", parallaxUrl: "https://parallax.zzz.sd/", parallaxSyncTtlHours: 72, activeAdapter: "codex", slotOverrides: {} },
+      routing: { quotaMode: "burst", balancedThresholds: { ecoRemainingPercent: 25, freeRemainingPercent: 10 }, parallaxUrl: "https://parallax.zzz.sd/", parallaxSyncTtlHours: 72, activeAdapter: "codex", slotOverrides: {} },
       runtimes: { codex: { enabled: true, executablePath: "", codexHome: "" }, claude: { enabled: false, executablePath: "" } },
       providers: {
         codexPlus: { enabled: true },
@@ -185,7 +192,9 @@ function buildMockData() {
   };
 
   const environmentStatus = {
-    codex: { available: true, executablePath: "C:/npm/codex.js", codexHome: "C:/Users/demo/.codex", version: "0.171.0", models: [{ slug: "gpt-6.2-sol" }, { slug: "gpt-6.2-astra" }] },
+    codex: { available: true, executablePath: "C:/npm/codex.js", codexHome: "C:/Users/demo/.codex", version: "0.171.0", models: [{ slug: "gpt-6.2-sol" }, { slug: "gpt-6.2-astra" }],
+      diagnostics: { officialEnabled: true, codexHomeSource: "config", authStatus: "missing", quotaSource: "none", planType: null,
+        liveStatus: "no_auth", readyForOfficialAccount: false, issueCode: "auth_missing" } },
     claude: { available: false, executablePath: "" },
     magpie: {
       reachable: true,
@@ -214,7 +223,13 @@ function buildMockData() {
   };
 
   const closedTimeline = [{ id: "m9", round: 1, sender: "worker", kind: "message", content: "Audit findings supplied.", createdAt: timelineAt(23) }];
-  return { snapshot, environmentStatus, closedTimeline };
+  // 预览夹具由真实路由生成，宿主只按模式替换并投影锁定后的模型。
+  const previewByMode = Object.fromEntries(["burst", "balanced", "free_only"].map((quotaMode) => [quotaMode,
+    previewRoutingMatrix({ config: { ...snapshot.config, routing: { ...snapshot.config.routing, quotaMode } },
+      quota: snapshot.quotaOverview.codex, policy: snapshot.modelPolicy, now: Date.parse(now) }),
+  ]));
+  snapshot.routingPreview = previewByMode.burst;
+  return { snapshot, environmentStatus, closedTimeline, previewByMode };
 }
 
 function buildHarness(appUrl, dataJson) {
@@ -227,6 +242,7 @@ function buildHarness(appUrl, dataJson) {
 const data = ${dataJson};
 let currentTheme = "light";
 const hostState = { calls: [], snapshot: data.snapshot, environmentStatus: data.environmentStatus, updatePhases: [], failNextUpdate: true };
+const automaticSlots = structuredClone(data.snapshot.modelPolicy.slots);
 window.__HOST__ = hostState;
 window.__SET_THEME__ = (theme) => {
   currentTheme = theme;
@@ -301,11 +317,29 @@ window.addEventListener("message", (evt) => {
     } else if (name === "ui_set_quota_mode") {
       hostState.snapshot.config.routing.quotaMode = args.mode;
       hostState.snapshot.modelPolicy.quotaMode = args.mode;
+      hostState.snapshot.routingPreview = structuredClone(data.previewByMode[args.mode]);
       sc = structuredClone(hostState.snapshot);
     } else if (name === "ui_save_config") {
       const p = args.patch || {};
       if (p.ui) Object.assign(hostState.snapshot.config.ui, p.ui);
-      if (p.routing) Object.assign(hostState.snapshot.config.routing, p.routing);
+      if (p.routing) {
+        const previousOverrides = hostState.snapshot.config.routing.slotOverrides;
+        Object.assign(hostState.snapshot.config.routing, p.routing);
+        if (p.routing.slotOverrides) {
+          hostState.snapshot.config.routing.slotOverrides = { ...previousOverrides, ...p.routing.slotOverrides };
+          for (const [slot, value] of Object.entries(p.routing.slotOverrides)) {
+            const [identity, effort] = value.split(" ");
+            const colon = identity.indexOf(":");
+            hostState.snapshot.modelPolicy.slots[slot] = value
+              ? { ...automaticSlots[slot], provider: identity.slice(0, colon), model: identity.slice(colon + 1), reasoningEffort: effort, reason: "用户锁定" }
+              : structuredClone(automaticSlots[slot]);
+          }
+          for (const row of hostState.snapshot.routingPreview) {
+            const slot = hostState.snapshot.modelPolicy.slots[row.slot];
+            if (slot) Object.assign(row, { model: slot.model, reasoningEffort: slot.reasoningEffort, provider: slot.provider });
+          }
+        }
+      }
       if (p.guardrails) Object.assign(hostState.snapshot.config.guardrails, p.guardrails);
       if (p.providers?.magpie) Object.assign(hostState.snapshot.config.providers.magpie, p.providers.magpie);
       if (p.providers?.custom) hostState.snapshot.config.providers.custom = p.providers.custom;
@@ -529,6 +563,7 @@ async function main() {
     assert.ok(init.sidebarWidth >= 200, `1440px 应显示左侧工单栏，实际宽度=${init.sidebarWidth}`);
     assert.ok(init.hasResizer, "缺少可拖拽侧栏分割线 [data-resizer=sidebar]");
     assert.ok(init.hasInspector, "1440px 宽屏应显示右侧工单检查器 .inspector-wide");
+    assert.ok(await evalFrame(`return doc.querySelector('.inspector-wide').textContent.includes('Codex 官方账号');`), "检查器应显示可读的官方账号通道名");
     assert.equal(init.hasTopPicker, false, "宽屏展开侧栏时顶栏不应重复出现工单下拉选择器");
     const workerMetrics = await evalFrame(`return [...doc.querySelectorAll('.inspector-wide .metric-side:last-child dd')].map(cell => cell.textContent);`);
     assert.deepEqual(workerMetrics, ["14", "19", "840,000", "8,420", "95%", "8% / 2%"], "线程遥测缺失字段从账本按字段回填");
@@ -687,8 +722,47 @@ async function main() {
     assert.equal(ringCheck.primary, "68", "默认仪表显示剩余 68%");
     assert.ok(ringCheck.resets, "保留两窗口精确重置时刻");
     assert.ok(routingCheck.text.includes("54.9") && routingCheck.text.includes("$0.56"), "Parallax 矩阵应展示真实能力分与成本");
+    // 槽位控件直接提交单槽位补丁，清空必须恢复自动选型。
+    const choices = await evalFrame(`
+      const select = doc.querySelector('[data-slot-override="plusPrimary"]');
+      const free = doc.querySelector('[data-slot-override="freeFast"]');
+      const freeValues = [...free.options].map(option => option.value).filter(Boolean);
+      const automatic = select.options[0].value;
+      select.value = 'codex-plus:gpt-6.2-astra xhigh';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return { automatic, freeValues };
+    `);
+    assert.equal(choices.automatic, "");
+    assert.deepEqual(choices.freeValues, ["magpie:auto/deepseek-v4.1-flash max"], "免费槽位只列已确认免费候选");
+    await sleep(300);
+    const lockedChoice = await evalFrame(`return {
+      patch: window.parent.__HOST__.calls.filter(c => c.name === 'ui_save_config').at(-1)?.args.patch,
+      reason: doc.querySelector('[data-slot-override="plusPrimary"]').closest('tr').textContent,
+      value: doc.querySelector('[data-slot-override="plusPrimary"]').value };`);
+    assert.deepEqual(lockedChoice.patch, { routing: { slotOverrides: { plusPrimary: "codex-plus:gpt-6.2-astra xhigh" } } });
+    assert.equal(lockedChoice.value, "codex-plus:gpt-6.2-astra xhigh");
+    assert.ok(lockedChoice.reason.includes("用户锁定"));
+    await evalFrame(`const select = doc.querySelector('[data-slot-override="plusPrimary"]'); select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true }));`);
+    await sleep(300);
+    const automaticChoice = await evalFrame(`return {
+      patch: window.parent.__HOST__.calls.filter(c => c.name === 'ui_save_config').at(-1)?.args.patch,
+      value: doc.querySelector('[data-slot-override="plusPrimary"]').value,
+      reason: doc.querySelector('[data-slot-override="plusPrimary"]').closest('tr').textContent };`);
+    assert.deepEqual(automaticChoice.patch, { routing: { slotOverrides: { plusPrimary: "" } } });
+    assert.equal(automaticChoice.value, "");
+    assert.ok(automaticChoice.reason.includes("Parallax 动态选型"));
     await assertTipHygiene("策略与用量");
-    await assertHoverTip('[data-action="quota-mode"][data-id="balanced"]');
+    for (const mode of ["burst", "balanced", "free_only"]) {
+      await assertHoverTip('[data-action="quota-mode"][data-id="' + mode + '"]');
+    }
+    assert.equal(await evalFrame(`return doc.querySelector('[data-form="balanced-thresholds"]');`), null,
+      "性能模式不展示均衡阈值表单");
+    for (const slot of ["plusFlagship", "plusPrimary", "plusBoost", "plusEco", "freeFast"]) {
+      await assertHoverTip('[data-routing-slot="' + slot + '"]');
+      assert.equal(await evalFrame(`return doc.querySelector('[data-routing-slot="${slot}"]').getAttribute('tabindex');`), "0");
+    }
+    assert.equal(await evalFrame(`return doc.querySelectorAll('[data-routing-preview]').length;`), 3);
+    assert.equal(await evalFrame(`return doc.querySelector('[data-routing-slot="plusPrimary"]').parentElement.querySelector('.routing-active')?.textContent;`), "当前生效");
     await assertHoverTip(".quota-rings .quota-meter:nth-child(1)");
     await assertHoverTip(".quota-rings .quota-meter:nth-child(2)");
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
@@ -703,6 +777,26 @@ async function main() {
     await sleep(300);
     const modePressed = await evalFrame(`return doc.querySelector('[data-action="quota-mode"][data-id="balanced"]')?.getAttribute("aria-pressed");`);
     assert.equal(modePressed, "true", "点击均衡省流后应切换为选中状态");
+    await evalFrame(`
+      const form = doc.querySelector('[data-form="balanced-thresholds"]');
+      form.elements.ecoRemainingPercent.value = '30';
+      form.elements.freeRemainingPercent.value = '12';
+      for (const input of form.querySelectorAll('input')) input.dispatchEvent(new Event('input', { bubbles: true }));
+      form.requestSubmit();
+    `);
+    await sleep(300);
+    const thresholdCheck = await evalFrame(`return {
+      patch: window.parent.__HOST__.calls.filter(c => c.name === 'ui_save_config').at(-1)?.args.patch,
+      eco: doc.querySelector('[name="ecoRemainingPercent"]').value,
+      free: doc.querySelector('[name="freeRemainingPercent"]').value,
+      tip: doc.querySelector('[data-id="balanced"][data-action="quota-mode"]').dataset.tip,
+    };`);
+    assert.deepEqual(thresholdCheck.patch, { routing: { balancedThresholds: { ecoRemainingPercent: 30, freeRemainingPercent: 12 } } });
+    assert.equal(thresholdCheck.eco, "30");
+    assert.equal(thresholdCheck.free, "12");
+    assert.ok(thresholdCheck.tip.includes("30%") && thresholdCheck.tip.includes("12%"));
+    const slotTips = await evalFrame(`return [...doc.querySelectorAll('[data-routing-slot]')].map(node => node.dataset.tip);`);
+    assert.ok(slotTips.every(tip => tip.includes("30%") && tip.includes("12%")), "五档解释同步使用当前保存阈值");
     await evalFrame(`doc.querySelector('[data-action="quota-mode"][data-id="burst"]').click();`);
     await sleep(250);
     await assertNoHorizontalOverflow("1440px-routing");
@@ -759,6 +853,9 @@ async function main() {
     await sleep(400);
     const setupText = await evalFrame(`return doc.body.innerText;`);
     assert.ok(setupText.includes("workbuddy") || setupText.includes("DeepSeek"), "扫描后应展示 Magpie 分组模型");
+    assert.ok(setupText.includes("账号登录态") && setupText.includes("未找到登录信息"), "扫描后显示账号登录态");
+    assert.ok(setupText.includes("额度读取状态") && setupText.includes("暂无额度数据"), "扫描后显示额度读取状态");
+    assert.ok(setupText.includes("来自配置") && setupText.includes("CODEX_HOME") && setupText.includes("codex login"), "扫描后显示目录来源及具体排查建议");
     const controlsCheck = await evalFrame(`
       return { rawCheckboxes: doc.querySelectorAll('input[type="checkbox"]:not(.toggle-switch)').length,
         switches: doc.querySelectorAll('input.toggle-switch[role="switch"]').length,
@@ -953,6 +1050,22 @@ async function main() {
           `);
           await sleep(250);
           await assertNoHorizontalOverflow(`${viewport}px-${theme}-${view}`);
+          if (view === "routing") {
+            await evalFrame(`doc.querySelector('[data-action="quota-mode"][data-id="balanced"]').click();`);
+            await sleep(250);
+            const preview = await evalFrame(`return {
+              slots: doc.querySelectorAll('select.slot-select[data-slot-override]').length,
+              rows: [...doc.querySelectorAll('[data-routing-preview]')].map(row => ({
+                text: row.innerText, visible: row.getBoundingClientRect().width > 0,
+              })),
+              thresholds: Boolean(doc.querySelector('[data-form="balanced-thresholds"]')),
+            };`);
+            assert.equal(preview.slots, 5, "各视口和主题均保留五个槽位选择器");
+            assert.equal(preview.rows.length, 3);
+            assert.ok(preview.rows.every(row => row.visible && row.text.trim()), "三类预览均须可见");
+            assert.ok(preview.thresholds, "均衡阈值表单在各视口和主题可见");
+            await assertNoHorizontalOverflow(`${viewport}px-${theme}-routing-balanced`);
+          }
           await assertTipHygiene(`${viewport}px-${theme}-${view}`);
           const within = await evalFrame(`
             const trigger = doc.querySelector('[data-action="language"][data-tip]');

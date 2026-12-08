@@ -1076,6 +1076,13 @@ async function submitSettings(key, form) {
       runtimes: { codex: { executablePath: fields.executablePath.value.trim(), codexHome: fields.codexHome.value.trim() } },
       providers: { codexPlus: { enabled: fields.officialAccount.checked } },
     };
+  } else if (key === "balanced-thresholds") {
+    // 两窗口共享剩余百分比阈值；空值、小数和越界值不发送到服务端。
+    const values = [fields.ecoRemainingPercent.value, fields.freeRemainingPercent.value];
+    const [ecoRemainingPercent, freeRemainingPercent] = values.map(Number);
+    if (values.some((value) => !value.trim()) || [ecoRemainingPercent, freeRemainingPercent]
+      .some((value) => !Number.isInteger(value) || value < 0 || value > 80)) throw new Error("thresholdsInvalid");
+    patch = { routing: { balancedThresholds: { ecoRemainingPercent, freeRemainingPercent } } };
   } else if (key === "magpie") {
     const apiKey = fields.apiKey.value;
     patch = { providers: { magpie: { baseUrl: gatewayBase(fields.baseUrl.value), enabled: fields.enabled.checked,
@@ -1141,6 +1148,12 @@ root.addEventListener("input", (event) => {
 
 root.addEventListener("change", (event) => {
   const element = event.target;
+  if (element.dataset.slotOverride) {
+    const slot = element.dataset.slotOverride;
+    const value = element.value;
+    void perform("config", () => saveConfig({ routing: { slotOverrides: { [slot]: value } } }));
+    return;
+  }
   if (element.matches("[data-task-select]")) void selectTask(element.value);
   if (element.dataset.toggle === "reasoning") {
     ui.reasoning = element.checked;

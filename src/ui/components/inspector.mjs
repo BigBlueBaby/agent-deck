@@ -1,5 +1,25 @@
 import { disclosure, esc, facts, icon, lineCounts } from "./common.mjs";
 
+/**
+ * 优先使用工单保存的通道归属，旧工单才按当前模型清单与配置补齐说明。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+export function channelLabel(task, snapshot, t) {
+  if (task.provider === "codex-plus") return t("channelCodex");
+  const kind = task.channelKind;
+  const known = snapshot.modelPolicy?.eligibleModels?.find((entry) => entry.provider === task.provider && entry.model === task.model);
+  if (task.provider === "magpie") {
+    const free = kind === "magpie-free" ? true : kind === "magpie-paid" ? false
+      : /^(group|codex)\//.test(task.model || "") ? false : known?.isFreeChannel ?? task.isFreeChannel;
+    return t(free === true ? "channelMagpieFree" : free === false ? "channelMagpiePaid" : "channelMagpie");
+  }
+  const custom = snapshot.config?.providers?.custom?.find((entry) => entry.id === task.provider);
+  if (!custom && !kind?.startsWith("custom-")) return task.provider || "—";
+  const free = kind ? kind === "custom-free" : custom?.isFree === true;
+  return t(free ? "channelCustomFree" : "channelCustomApi", custom?.name || task.provider);
+}
+
 /** 对选中工单汇总文件行数，并展示双端已有的遥测值。 */
 export function inspector(ctx, compact = false) {
   const { t, snapshot, fmt } = ctx;
@@ -14,7 +34,7 @@ export function inspector(ctx, compact = false) {
   const body = `<div class="inspector-body">
     ${facts([
       [t("repository"), show(task.repoPath)], [t("branch"), show(task.branchName)], [t("modelEffort"), show(model)],
-      [t("provider"), show(task.provider)], [t("netChanges"), lineCounts(fmt.number(added), fmt.number(removed))],
+      [t("provider"), show(channelLabel(task, snapshot, t))], [t("netChanges"), lineCounts(fmt.number(added), fmt.number(removed))],
       [t("routingReason"), show(rationale)],
     ])}
     <div class="inspector-metrics"><h3>${esc(t("telemetry"))}</h3>

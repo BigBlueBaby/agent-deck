@@ -13,6 +13,7 @@ import { loadConfig, saveConfig, sanitizeConfigForClient } from "./core/config_s
 import { DeckDb, nowIso } from "./core/db.mjs";
 import { revertSingleFileChange } from "./core/git_snapshot.mjs";
 import { resolveModelPolicy, syncModelPolicy, triggerBackgroundPolicyRefreshIfStale } from "./core/model_policy.mjs";
+import { previewRoutingMatrix } from "./core/router.mjs";
 import { getLatestCodexQuota, readAntigravityTaskTelemetry, readAntigravityWindowStats, readCodexThreadTelemetry } from "./core/telemetry.mjs";
 import { checkForUpdates, getCachedUpdateStatus, getInstallState, installUpdate, readPackageVersion } from "./core/updater.mjs";
 import { listGuardrailPresets } from "./guardrails/presets.mjs";
@@ -51,6 +52,10 @@ const configPatch = z.object({
   }).strict().optional(),
   routing: z.object({
     quotaMode: mode.optional(), parallaxUrl: z.string().url().max(2048).optional(),
+    balancedThresholds: z.object({
+      ecoRemainingPercent: z.number().int().min(0).max(80).optional(),
+      freeRemainingPercent: z.number().int().min(0).max(80).optional(),
+    }).strict().optional(),
     parallaxSyncTtlHours: z.number().finite().nonnegative().optional(),
     slotOverrides: z.object({
       plusPrimary: slotOverride.optional(), plusBoost: slotOverride.optional(), plusEco: slotOverride.optional(),
@@ -277,6 +282,7 @@ export function createDeckServer({ dataDir }) {
         usage: db.listUsageByTask(selected.id),
       } : null,
       quotaOverview: { codex: liveCodexQuota, antigravity: readAntigravityWindowStats() },
+      routingPreview: previewRoutingMatrix({ config, quota: liveCodexQuota, policy }),
       modelPolicy: policy, config: sanitizeConfigForClient(config), guardrailPresets: listGuardrailPresets(),
       messages,
       events: selected ? db.listRecentEvents(selected.id, 60) : [],

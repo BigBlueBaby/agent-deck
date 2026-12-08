@@ -44,11 +44,16 @@ function runtimes(ctx) {
   const config = snapshot.config.runtimes?.codex ?? {};
   const codex = ui.environment?.codex;
   const claude = ui.environment?.claude;
+  const diagnostics = codex?.diagnostics;
   const code = (value) => esc(value || "—");
   const status = (result) => `<span class="badge ${result?.available ? "success-badge" : ""}">${esc(t(result ? result.available ? "available" : "unavailable" : "unscanned"))}</span>`;
   return `<section class="card panel runtimes-card" data-scroll-anchor="runtimes"><h2 tabindex="0" data-tip="${esc(t("runtimesHelp"))}">${icon("terminal", 17)}${esc(t("runtimes"))}</h2>
     <div class="runtime-heading"><h3>Codex CLI</h3>${status(codex)}</div>
-    ${codex ? facts([[t("version"), code(codex.version)], [t("exePath"), code(codex.executablePath)], ["CODEX_HOME", code(codex.codexHome)]]) : ""}
+    ${codex ? facts([[t("version"), code(codex.version)], [t("exePath"), code(codex.executablePath)],
+      ["CODEX_HOME", `${code(codex.codexHome)} · ${esc(t(`homeSource_${diagnostics?.codexHomeSource || codex.codexHomeSource || "default"}`))}`],
+      [t("accountLogin"), esc(t(`auth_${diagnostics?.authStatus || codex.authStatus || "missing"}`))],
+      [t("quotaReadStatus"), diagnostics ? `${esc(t(`quotaSource_${diagnostics.quotaSource}`))} · ${esc(t(`liveStatus_${diagnostics.liveStatus}`))}` : "—"]]) : ""}
+    ${diagnostics?.issueCode ? `<p class="probe-result" role="status">${esc(t(`codexIssue_${diagnostics.issueCode}`))}</p>` : ""}
     <form class="settings-form" data-form="runtime">
       ${field(ctx, "runtime", "executablePath", t("exePath"), config.executablePath, { max: 4096, placeholder: t("autoPath") })}
       ${field(ctx, "runtime", "codexHome", "CODEX_HOME", config.codexHome, { max: 4096, placeholder: t("autoPath") })}

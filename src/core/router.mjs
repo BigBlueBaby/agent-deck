@@ -1,8 +1,10 @@
 import { buildFallbackPolicy } from "./model_policy.mjs";
+import { normalizeBalancedThresholds } from "./config_store.mjs";
 import { consumesCodexPlus, gatewayUrl } from "../providers/magpie_gateway.mjs";
 
 const profileSlots = {
   "plus-high": "plusPrimary", "plus-clean": "plusEco", "plus-flagship": "plusFlagship", "magpie-fast": "freeFast",
+  flagship: "plusFlagship", strong: "plusFlagship",
 };
 const knownEfforts = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
 
@@ -22,28 +24,41 @@ function windowState(window, now) {
   return { minutes, used: minutes <= 0 || used == null || !Number.isFinite(Number(used)) ? null : Number(used) };
 }
 
-/** 先处理免费约束，再根据任务和两个配额窗口确定自动槽位；性能模式下若主通道已达 100% 耗尽且有免费池则自动兜底防 429。 */
-function autoSlot(mode, tier, taskKind, quota, now, hasFreeSlot = false) {
+/**
+ * 根据两窗口真实剩余比例选择槽位；未知及过期读数不触发阈值，也不视为额度宽裕。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+function autoSlot(mode, tier, taskKind, quota, now, hasFreeSlot = false, thresholds) {
   if (mode === "free_only") return ["freeFast", "仅免费模式"];
   const primary = windowState(quota?.primary, now);
   const weekly = windowState(quota?.secondary, now);
   const exhausted = (primary.used != null && primary.used >= 99) || (weekly.used != null && weekly.used >= 99);
-  const abundance = primary.minutes <= 90 && primary.used != null && primary.used < 65 &&
-    weekly.used != null && weekly.used < 70;
+  // 1. 两个窗口采用相同的剩余百分比口径，触线时保留窗口名称和实测值。
+  const remaining = (state) => state.used == null ? null : Math.max(0, Math.min(100, Math.round(100 - state.used)));
+  const windows = [["5h", remaining(primary)], ["7d", remaining(weekly)]];
+  const { ecoRemainingPercent: eco, freeRemainingPercent: free } = normalizeBalancedThresholds(thresholds);
+  const hit = (line, label) => line > 0 ? windows.filter(([, value]) => value != null && value <= line)
+    .map(([name, value]) => `${name} 剩余 ${value}%（≤ ${line}% ${label}）`).join("；") : "";
+  const ample = windows[0][1] > 50 && windows[1][1] > 40 && windows.every(([, value]) => value != null);
+  const abundance = primary.minutes > 0 && primary.minutes <= 90 && ample;
   if (mode === "burst") {
     if (exhausted && hasFreeSlot) return ["freeFast", "主通道额度已耗尽，自动切至免费兜底"];
+    if (tier === "L3" && !exhausted) return ["plusFlagship", "性能模式的高复杂度任务优先旗舰"];
     if (taskKind === "mechanical") return ["plusEco", "性能模式的机械任务"];
-    if (tier === "L3" && abundance) return ["plusFlagship", "性能模式，临近重置且配额充裕"];
     return ["plusPrimary", "性能模式"];
   }
-  if (taskKind === "mechanical" || (primary.used != null && primary.used >= 90) || (weekly.used != null && weekly.used >= 92)) {
-    return ["freeFast", taskKind === "mechanical" ? "机械任务优先免费" : "配额接近上限"];
+  // 2. 免费优先分支必须确认可用；无免费池时稳妥留在经济档。
+  const freeReason = hit(free, "免费兜底线");
+  if (taskKind === "mechanical" || freeReason) {
+    const reason = freeReason || "机械任务优先免费";
+    return hasFreeSlot ? ["freeFast", reason] : ["plusEco", `${reason}；无可用免费池，保留经济档`];
   }
-  if ((primary.used != null && primary.used >= 80) || (weekly.used != null && weekly.used >= 85) ||
-    (taskKind === "implement" && ((primary.used != null && primary.used >= 65) || (weekly.used != null && weekly.used >= 70)))) {
-    return ["plusEco", "配额达到均衡降档阈值"];
-  }
+  const ecoReason = hit(eco, "均衡降档线");
+  if (ecoReason) return ["plusEco", ecoReason];
+  // 3. 高于阈值时按复杂度提速；重置临近的升档也必须有两个窗口的充裕证据。
   if (abundance) return [tier === "L3" ? "plusFlagship" : "plusBoost", "临近重置且配额充裕"];
+  if (tier === "L3" && ample) return ["plusFlagship", "复杂任务且配额宽裕（5h 剩余 > 50%，7d 剩余 > 40%）"];
   return ["plusPrimary", "均衡模式默认选型"];
 }
 
@@ -76,14 +91,25 @@ function resolveProvider(config, policy, provider, model, candidate) {
   return { providerConfig, isFreeChannel: providerConfig.isFree === true };
 }
 
-/** 解析模式、覆盖和槽位，始终在返回前验证免费约束及当前供应商配置。 */
-export function resolveRoutingDecision(params, { config, quota, policy = buildFallbackPolicy() }) {
+/**
+ * 解析模式、覆盖和槽位，始终在返回前验证免费约束及当前供应商配置；now 供预览与派单共用时间基准。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+export function resolveRoutingDecision(params, { config, quota, policy = buildFallbackPolicy(), now = Date.now() }) {
   const mode = config.routing?.quotaMode ?? "balanced";
   const requestedProfile = params.profile || "auto";
   const taskKind = params.taskKind || "implement";
   const slots = policy.slots ?? policy;
   // 1. 计算自动槽位，显式 provider、profile 或 model 优先参与候选定位。
-  const [automatic, why] = autoSlot(mode, params.tier, taskKind, quota, Date.now(), Boolean(slots.freeFast));
+  let hasFreeSlot = false;
+  if (slots.freeFast) {
+    try {
+      const free = slots.freeFast;
+      hasFreeSlot = resolveProvider(config, policy, free.provider, free.model, free).isFreeChannel === true;
+    } catch { /* 过期策略中的免费候选不可用，自动路由继续使用经济档。 */ }
+  }
+  const [automatic, why] = autoSlot(mode, params.tier, taskKind, quota, now, hasFreeSlot, config.routing?.balancedThresholds);
   const slotName = Object.hasOwn(profileSlots, requestedProfile) ? profileSlots[requestedProfile] : automatic;
   const requestedProvider = normalizeProvider(params.provider) ||
     (requestedProfile !== "auto" && !Object.hasOwn(profileSlots, requestedProfile) ? normalizeProvider(requestedProfile) : "");
@@ -123,7 +149,29 @@ export function resolveRoutingDecision(params, { config, quota, policy = buildFa
   return {
     adapter: "codex", provider, providerConfig,
     profile: requestedProfile !== "auto" ? requestedProfile : candidate?.profile || defaultProfile,
-    model, reasoningEffort, taskKind, isFreeChannel,
-    routingReason: explicit ? "使用显式路由参数" : `${why} · ${slotName}`,
+    slot: slotName, model, reasoningEffort, taskKind, isFreeChannel,
+    channelKind: provider === "codex-plus" ? "codex-official" : provider === "magpie"
+      ? isFreeChannel ? "magpie-free" : "magpie-paid" : isFreeChannel ? "custom-free" : "custom-api",
+    routingReason: explicit ? "使用显式路由参数" : `${why}${candidate?.reason === "用户锁定" ? " · 用户锁定" : ""} · ${slotName}`,
   };
+}
+
+/**
+ * 复用实际派单入口生成三类自动任务预览；失败逐行展示，不阻断整个快照，不泄露执行器配置。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+export function previewRoutingMatrix({ config, quota, policy = buildFallbackPolicy(), now = Date.now() }) {
+  // 三行独立解析，单个通道失效不影响其他任务类型的命中展示。
+  return [["standard", "L2", "implement"], ["complex", "L3", "implement"], ["mechanical", "L1", "mechanical"]]
+    .map(([key, tier, taskKind]) => {
+      try {
+        const decision = resolveRoutingDecision({ tier, taskKind }, { config, quota, policy, now });
+        const { slot, model, reasoningEffort, provider, channelKind, routingReason: reason } = decision;
+        return { key, slot, model, reasoningEffort, provider, channelKind, reason };
+      } catch (error) {
+        return { key, slot: null, model: null, reasoningEffort: null, provider: null, channelKind: null,
+          reason: error.message, unavailable: true };
+      }
+    });
 }

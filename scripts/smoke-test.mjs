@@ -27,7 +27,7 @@ import { buildDefaultConfig, loadConfig, saveConfig, sanitizeConfigForClient } f
 import { DeckDb } from "../src/core/db.mjs";
 import { CodexAdapter, DeckRunner } from "../src/adapters/codex_adapter.mjs";
 import { captureBaseline, collectChangesAfterRun, revertSingleFileChange } from "../src/core/git_snapshot.mjs";
-import { resolveRoutingDecision } from "../src/core/router.mjs";
+import { previewRoutingMatrix, resolveRoutingDecision } from "../src/core/router.mjs";
 import { buildFallbackPolicy } from "../src/core/model_policy.mjs";
 import { createTarGz, extractTarGz } from "../src/core/tar_bundle.mjs";
 import { buildCandidateUrls, checkForUpdates, compareVersions, getCachedUpdateStatus, getInstallState, installUpdate, normalizeMirrorPrefix, readPackageVersion } from "../src/core/updater.mjs";
@@ -498,6 +498,107 @@ async function testSelfUpdate(tmpBase, atom) {
   }
 }
 
+/**
+ * 使用隔离目录与内存配额响应验证账号诊断；测试凭据不得出现在任何返回 JSON 中。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+async function testCodexDiagnostics(tmpBase) {
+  const { detectCodexRuntime } = await import("../src/providers/codex_plus.mjs");
+  const { detectAllProviders } = await import("../src/providers/openai_compat.mjs");
+  const { diagnoseCodexQuota } = await import("../src/core/telemetry.mjs");
+  const originalFetch = globalThis.fetch;
+  const savedKey = process.env.OPENAI_API_KEY;
+  const secrets = ["diagnostic-access-secret", "diagnostic-refresh-secret", "diagnostic-id-secret", "diagnostic-key-secret", "private@example.invalid"];
+  const cli = path.join(tmpBase, "diagnostic-cli.mjs");
+  fs.writeFileSync(cli, 'console.log("codex-cli 0.0.0-test");', "utf8");
+  const safe = (value) => {
+    const json = JSON.stringify(value);
+    for (const secret of [...secrets, savedKey].filter(Boolean)) assert.ok(!json.includes(secret), "诊断不得泄露凭据或邮箱");
+    assert.ok(!/access_token|refresh_token|id_token|OPENAI_API_KEY/.test(json), "诊断不得返回认证字段");
+  };
+  try {
+    // 1. 隔离环境变量与网络，覆盖四种登录状态及实时读取状态。
+    delete process.env.OPENAI_API_KEY;
+    globalThis.fetch = async () => new Response(JSON.stringify({ plan_type: "plus", rate_limit: {
+      primary_window: { used_percent: 12, limit_window_seconds: 18000, reset_at: Math.floor(Date.now() / 1000) + 3600 },
+    } }), { headers: { "Content-Type": "application/json" } });
+    const samples = [
+      ["chatgpt", JSON.stringify({ tokens: { access_token: secrets[0], refresh_token: secrets[1], id_token: secrets[2] }, email: secrets[4] }), "", "ok"],
+      ["api_key", JSON.stringify({ OPENAI_API_KEY: secrets[3] }), "api_key_no_quota", "api_key_only"],
+      ["missing", null, "auth_missing", "no_auth"],
+      ["invalid", "{broken", "auth_invalid", "no_auth"],
+    ];
+    for (const [status, contents, issueCode, liveStatus] of samples) {
+      const codexHome = path.join(tmpBase, `diagnostic-${status}`);
+      fs.mkdirSync(codexHome);
+      if (contents != null) fs.writeFileSync(path.join(codexHome, "auth.json"), contents, "utf8");
+      const config = { runtimes: { codex: { executablePath: cli, codexHome }, claude: { executablePath: path.join(tmpBase, "missing-claude") } },
+        providers: { codexPlus: { enabled: true }, magpie: { enabled: false }, custom: [] } };
+      const runtime = await detectCodexRuntime(config);
+      assert.equal(runtime.authStatus, status);
+      assert.equal(runtime.codexHomeSource, "config");
+      assert.equal(runtime.modelsCount, runtime.models.length);
+      safe(runtime);
+      const environment = await detectAllProviders(config);
+      assert.equal(environment.codex.diagnostics.issueCode, issueCode);
+      assert.equal(environment.codex.diagnostics.liveStatus, liveStatus);
+      assert.equal(environment.codex.diagnostics.readyForOfficialAccount, status === "chatgpt");
+      assert.equal(environment.codex.diagnostics.quotaSource, status === "chatgpt" ? "live" : "none");
+      safe(environment);
+      safe(await diagnoseCodexQuota(config));
+      if (status === "chatgpt") {
+        assert.equal(environment.codex.diagnostics.planType, "plus");
+      }
+      // 2. 官方开关和 CLI 缺失优先级不能被已有登录或缓存掩盖。
+      const disabled = { ...config, providers: { ...config.providers, codexPlus: { enabled: false } } };
+      const disabledResult = await detectAllProviders(disabled);
+      assert.equal(disabledResult.codex.diagnostics.issueCode, "official_disabled");
+      assert.equal(disabledResult.codex.diagnostics.liveStatus, "disabled");
+      safe(disabledResult);
+      if (status === "missing") {
+        process.env.OPENAI_API_KEY = secrets[3];
+        const envRuntime = await detectCodexRuntime(config);
+        assert.equal(envRuntime.authStatus, "api_key");
+        safe(envRuntime);
+        delete process.env.OPENAI_API_KEY;
+      }
+    }
+    const unavailable = await detectAllProviders({ runtimes: { codex: { enabled: false, codexHome: path.join(tmpBase, "absent-home") },
+      claude: { executablePath: path.join(tmpBase, "missing-claude") } }, providers: { codexPlus: { enabled: false }, magpie: { enabled: false } } });
+    assert.equal(unavailable.codex.diagnostics.issueCode, "cli_missing");
+    safe(unavailable);
+    // 3. 数据目录缺失、网络不可用与历史日志回退分别给出真实状态。
+    const absentConfig = { runtimes: { codex: { executablePath: cli, codexHome: path.join(tmpBase, "absent-home") },
+      claude: { executablePath: path.join(tmpBase, "missing-claude") } }, providers: { magpie: { enabled: false } } };
+    assert.equal((await detectAllProviders(absentConfig)).codex.diagnostics.issueCode, "home_missing");
+    const offlineHome = path.join(tmpBase, "diagnostic-offline");
+    fs.mkdirSync(offlineHome);
+    fs.writeFileSync(path.join(offlineHome, "auth.json"), JSON.stringify({ tokens: { access_token: secrets[0] } }), "utf8");
+    const offlineConfig = { ...absentConfig, runtimes: { ...absentConfig.runtimes, codex: { executablePath: cli, codexHome: offlineHome } } };
+    globalThis.fetch = async () => new Response(null, { status: 503 });
+    const offline = await detectAllProviders(offlineConfig);
+    assert.equal(offline.codex.diagnostics.issueCode, "quota_unavailable");
+    assert.equal(offline.codex.diagnostics.liveStatus, "unavailable");
+    safe(offline);
+    const sessions = path.join(offlineHome, "sessions");
+    fs.mkdirSync(sessions);
+    fs.writeFileSync(path.join(sessions, "rollout-diagnostic.jsonl"), JSON.stringify({ timestamp: new Date().toISOString(),
+      type: "event_msg", payload: { type: "token_count", rate_limits: { plan_type: "plus",
+        primary: { used_percent: 12, window_minutes: 300, resets_at: Math.floor(Date.now() / 1000) + 3600 } } } }) + "\n", "utf8");
+    const { readLatestCodexQuota } = await import("../src/core/telemetry.mjs");
+    readLatestCodexQuota(offlineConfig, { force: true });
+    const fallback = await diagnoseCodexQuota(offlineConfig);
+    assert.equal(fallback.quotaSource, "rollout");
+    assert.equal(fallback.liveStatus, "unavailable");
+    safe(fallback);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (savedKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = savedKey;
+  }
+}
+
 async function main() {
   testCodexMcpApprovalEvents();
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "agent-deck-smoke-"));
@@ -507,6 +608,7 @@ async function main() {
   let client = null;
 
   try {
+    await testCodexDiagnostics(tmpBase);
     // 1. 看板 HTML 单文件与无外链 CSP 校验
     const htmlPath = path.join(ROOT, "dist", "workbench.html");
     assert.ok(fs.existsSync(htmlPath), "dist/workbench.html 不存在，请先运行 npm run build:ui");
@@ -581,6 +683,7 @@ async function main() {
         },
       },
       eligibleModels: [
+        { provider: "codex-plus", model: "gpt-6.2-astra", efforts: ["high", "xhigh"], isFreeChannel: false },
         { provider: "codex-plus", model: "gpt-6.2-sol", efforts: ["medium", "high", "xhigh"], isFreeChannel: false },
         { provider: "magpie", model: "auto/deepseek-v4.1-flash", efforts: ["max"], isFreeChannel: true },
       ],
@@ -595,6 +698,16 @@ async function main() {
     assert.equal(dBurst.provider, "codex-plus");
     assert.equal(dBurst.model, "gpt-6.2-sol");
     assert.equal(dBurst.reasoningEffort, "high");
+    assert.equal(dBurst.channelKind, "codex-official");
+    // 显式强模型别名和 L3 性能模式都使用旗舰槽位，不依赖临近额度重置。
+    for (const params of [{ profile: "flagship" }, { profile: "strong" },
+      { profile: "auto", tier: "L3", taskKind: "implement" }, { profile: "auto", tier: "L3", taskKind: "mechanical" }]) {
+      const decision = resolveRoutingDecision(params, {
+        config: { ...baseCfg, routing: { quotaMode: "burst" } }, quota: qHealthy, policy,
+      });
+      assert.equal(decision.model, policy.slots.plusFlagship.model);
+      assert.equal(decision.reasoningEffort, policy.slots.plusFlagship.reasoningEffort);
+    }
 
     // 性能模式在主通道额度已 100% 耗尽时自动兜底到免费池，避免直撞 429 报错
     const qExhausted = { primary: { usedPercent: 100, resetsAt: Date.now() + 180 * 60000 }, secondary: { usedPercent: 71, resetsAt: Date.now() + 86400000 } };
@@ -604,6 +717,10 @@ async function main() {
     );
     assert.equal(dBurstExhausted.provider, "magpie");
     assert.equal(dBurstExhausted.isFreeChannel, true);
+    assert.equal(dBurstExhausted.channelKind, "magpie-free");
+    assert.equal(resolveRoutingDecision({ tier: "L3" }, {
+      config: { ...baseCfg, routing: { quotaMode: "burst" } }, quota: qExhausted, policy,
+    }).channelKind, "magpie-free");
 
     const dBalRedline = resolveRoutingDecision(
       { profile: "auto", tier: "L2", taskKind: "implement" },
@@ -611,6 +728,68 @@ async function main() {
     );
     assert.equal(dBalRedline.provider, "magpie");
     assert.equal(dBalRedline.isFreeChannel, true);
+
+    // 阈值保存后按两窗口剩余比例生效；35% 剩余不再过早降档。
+    saveConfig(tmpData, { routing: { balancedThresholds: { ecoRemainingPercent: 25, freeRemainingPercent: 10 } } });
+    const balancedConfig = { ...baseCfg, routing: { ...loadConfig(tmpData).routing, quotaMode: "balanced" } };
+    const fixedNow = Date.now();
+    const quotaLeft = (five, seven, minutes = 180) => ({
+      primary: { usedPercent: 100 - five, resetsAt: fixedNow + minutes * 60_000 },
+      secondary: { usedPercent: 100 - seven, resetsAt: fixedNow + 86_400_000 },
+    });
+    const route = (quota, overrides = {}, params = { tier: "L2" }) => resolveRoutingDecision(params,
+      { config: balancedConfig, policy, quota, now: fixedNow, ...overrides });
+    const weeklyLow = route(quotaLeft(65, 15));
+    assert.equal(weeklyLow.slot, "plusEco");
+    assert.match(weeklyLow.routingReason, /7d 剩余 15%（≤ 25%/);
+    assert.equal(route(quotaLeft(35, 60)).slot, "plusPrimary");
+    assert.equal(route(quotaLeft(25, 60)).slot, "plusEco");
+    assert.equal(route(quotaLeft(10, 60)).slot, "freeFast");
+    assert.match(route(quotaLeft(8, 60)).routingReason, /5h 剩余 8%（≤ 10%/);
+    saveConfig(tmpData, { routing: { balancedThresholds: { ecoRemainingPercent: 20, freeRemainingPercent: 5 } } });
+    assert.deepEqual(loadConfig(tmpData).routing.balancedThresholds, { ecoRemainingPercent: 20, freeRemainingPercent: 5 });
+    const customThresholdConfig = { ...balancedConfig, routing: { ...balancedConfig.routing,
+      balancedThresholds: loadConfig(tmpData).routing.balancedThresholds } };
+    assert.equal(route(quotaLeft(23, 60), { config: customThresholdConfig }).slot, "plusPrimary");
+    saveConfig(tmpData, { routing: { balancedThresholds: { ecoRemainingPercent: 0, freeRemainingPercent: 10 } } });
+    const ecoOffConfig = { ...balancedConfig, routing: { ...balancedConfig.routing,
+      balancedThresholds: loadConfig(tmpData).routing.balancedThresholds } };
+    assert.equal(route(quotaLeft(65, 15), { config: ecoOffConfig }).slot, "plusPrimary");
+    assert.equal(route(quotaLeft(8, 60), { config: ecoOffConfig }).slot, "freeFast");
+    const allOffConfig = { ...balancedConfig, routing: { ...balancedConfig.routing,
+      balancedThresholds: { ecoRemainingPercent: 0, freeRemainingPercent: 0 } } };
+    assert.equal(route(quotaLeft(8, 60), { config: allOffConfig }).slot, "plusPrimary");
+    saveConfig(tmpData, { routing: { balancedThresholds: { ecoRemainingPercent: 20, freeRemainingPercent: 40 } } });
+    assert.deepEqual(loadConfig(tmpData).routing.balancedThresholds, { ecoRemainingPercent: 20, freeRemainingPercent: 20 });
+    // 缺失或停用的免费池都不能使均衡机械任务和低额度任务抛错。
+    const noFreePolicy = { ...policy, slots: { ...policy.slots, freeFast: null } };
+    for (const params of [{ tier: "L2" }, { tier: "L1", taskKind: "mechanical" }]) {
+      const fallback = route(quotaLeft(8, 60), { policy: noFreePolicy }, params);
+      assert.equal(fallback.slot, "plusEco");
+      assert.match(fallback.routingReason, /无可用免费池/);
+    }
+    const disabledFreeConfig = { ...balancedConfig, providers: { ...balancedConfig.providers,
+      magpie: { ...balancedConfig.providers.magpie, enabled: false } } };
+    assert.equal(route(quotaLeft(8, 60), { config: disabledFreeConfig }).slot, "plusEco");
+    assert.equal(route(quotaLeft(65, 60), {}, { tier: "L3" }).slot, "plusFlagship");
+    assert.equal(route(quotaLeft(50, 60), {}, { tier: "L3" }).slot, "plusPrimary");
+    assert.equal(route(quotaLeft(65, 40), {}, { tier: "L3" }).slot, "plusPrimary");
+    assert.equal(route(quotaLeft(65, 60, 90)).slot, "plusBoost");
+    assert.equal(route(quotaLeft(65, 60, 90), {}, { tier: "L3" }).slot, "plusFlagship");
+    assert.equal(route(null, {}, { tier: "L3" }).slot, "plusPrimary");
+    assert.equal(route(quotaLeft(0, 60, -1)).slot, "plusPrimary", "已重置的观测不触发降档");
+    const previews = previewRoutingMatrix({ config: balancedConfig, quota: quotaLeft(65, 60), policy, now: fixedNow });
+    assert.deepEqual(previews.map(({ key, slot }) => [key, slot]), [
+      ["standard", "plusPrimary"], ["complex", "plusFlagship"], ["mechanical", "freeFast"],
+    ]);
+    for (const [index, params] of [{ tier: "L2" }, { tier: "L3" }, { tier: "L1", taskKind: "mechanical" }].entries()) {
+      const decision = route(quotaLeft(65, 60), {}, params);
+      for (const field of ["slot", "model", "reasoningEffort", "provider", "channelKind"]) assert.equal(previews[index][field], decision[field]);
+      assert.equal(previews[index].reason, decision.routingReason);
+      assert.ok(!Object.hasOwn(previews[index], "providerConfig"));
+    }
+    assert.ok(previewRoutingMatrix({ config: { ...balancedConfig, routing: { quotaMode: "free_only" } },
+      quota: null, policy: noFreePolicy, now: fixedNow }).every((row) => row.unavailable && row.reason));
 
     const dFreeOnly = resolveRoutingDecision(
       { profile: "auto", tier: "L2", taskKind: "implement" },
@@ -628,11 +807,42 @@ async function main() {
       },
     };
     const { computeDynamicPolicy } = await import("../src/core/model_policy.mjs");
+    // 以持久配置驱动槽位重算：锁定后走指定模型，清空后与原自动策略一致。
+    const inventory = { codex: { models: policy.eligibleModels.filter((entry) => entry.provider === "codex-plus")
+      .map((entry) => ({ slug: entry.model, efforts: entry.efforts })) } };
+    const automaticPolicy = computeDynamicPolicy(null, inventory, baseCfg, null);
+    saveConfig(tmpData, { routing: { slotOverrides: { plusPrimary: "codex-plus:gpt-6.2-astra xhigh" } } });
+    const lockedCfg = { ...baseCfg, routing: { quotaMode: "burst", slotOverrides: loadConfig(tmpData).routing.slotOverrides } };
+    const lockedPolicy = computeDynamicPolicy(null, inventory, lockedCfg, automaticPolicy);
+    assert.equal(lockedPolicy.slots.plusPrimary.reason, "用户锁定");
+    const locked = resolveRoutingDecision({ tier: "L2" }, { config: lockedCfg, quota: qHealthy, policy: lockedPolicy });
+    assert.equal(locked.model, "gpt-6.2-astra");
+    assert.equal(locked.reasoningEffort, "xhigh");
+    assert.ok(locked.routingReason.includes("用户锁定"));
+    saveConfig(tmpData, { routing: { slotOverrides: { plusPrimary: "" } } });
+    lockedCfg.routing.slotOverrides = loadConfig(tmpData).routing.slotOverrides;
+    const restoredPolicy = computeDynamicPolicy(null, inventory, lockedCfg, lockedPolicy);
+    assert.deepEqual(restoredPolicy.slots.plusPrimary, automaticPolicy.slots.plusPrimary);
+    const invalidLock = computeDynamicPolicy(null, inventory, { ...baseCfg,
+      routing: { slotOverrides: { freeFast: "codex-plus:gpt-6.2-astra high" } } }, null);
+    assert.ok(invalidLock.invalidOverrides.includes("freeFast"), "免费槽位不能锁定官方付费模型");
     const customPolicy = computeDynamicPolicy(null, { codex: { models: [] }, magpie: null, custom: [] }, customOnlyCfg, null);
     assert.equal(customPolicy.slots.plusPrimary?.provider, "openrouter_1");
     assert.equal(customPolicy.slots.plusPrimary?.model, "deepseek/deepseek-v4");
     const dCustomOnly = resolveRoutingDecision({ profile: "auto", tier: "L2", taskKind: "implement" }, { config: customOnlyCfg, quota: null, policy: customPolicy });
     assert.equal(dCustomOnly.provider, "openrouter_1");
+    assert.equal(dCustomOnly.channelKind, "custom-api");
+    const customFreeCfg = { ...customOnlyCfg, providers: { ...customOnlyCfg.providers,
+      custom: customOnlyCfg.providers.custom.map((provider) => ({ ...provider, isFree: true })) } };
+    const customFreePolicy = computeDynamicPolicy(null, {}, customFreeCfg, null);
+    assert.equal(resolveRoutingDecision({ tier: "L2" }, { config: customFreeCfg, quota: qHealthy, policy: customFreePolicy }).channelKind, "custom-free");
+    const paidMagpieCfg = { ...baseCfg, providers: { ...baseCfg.providers,
+      magpie: { ...baseCfg.providers.magpie, selectedModels: ["group/gpt-6.2-sol"] } } };
+    assert.equal(resolveRoutingDecision({ provider: "magpie", model: "group/gpt-6.2-sol", reasoningEffort: "high" }, {
+      config: paidMagpieCfg, quota: qHealthy, policy: { ...policy, eligibleModels: [
+        ...policy.eligibleModels, { provider: "magpie", model: "group/gpt-6.2-sol", efforts: ["high"], isFreeChannel: false },
+      ] },
+    }).channelKind, "magpie-paid");
     console.log("[PASS 4/5] Burst / Balanced / Free-Only 及纯自定义网关无官方账号路由校验通过");
 
     // 5. 真实 MCP Stdio Server 全套工具与帧预算回归
@@ -670,6 +880,17 @@ async function main() {
     assert.ok(!JSON.stringify(openRes).includes(secretVal), "deck_open 绝不可泄露自定义网关明文 API Key");
     assert.ok(!JSON.stringify(openRes).includes("baseline"), "deck_open 绝不可包含 baseline");
     assert.equal(openRes.structuredContent.updateInstall.phase, "idle");
+    assert.deepEqual(openRes.structuredContent.routingPreview.map((row) => row.key), ["standard", "complex", "mechanical"]);
+    const thresholdRes = await client.callTool({ name: "ui_save_config", arguments: {
+      patch: { routing: { balancedThresholds: { ecoRemainingPercent: 30, freeRemainingPercent: 12 } } },
+    } });
+    assert.ok(!thresholdRes.isError);
+    assert.deepEqual(thresholdRes.structuredContent.config.routing.balancedThresholds, { ecoRemainingPercent: 30, freeRemainingPercent: 12 });
+    for (const balancedThresholds of [{ ecoRemainingPercent: -1 }, { freeRemainingPercent: 81 },
+      { ecoRemainingPercent: 2.5 }, { freeRemainingPercent: "10" }, { unknown: 1 }]) {
+      const invalid = await client.callTool({ name: "ui_save_config", arguments: { patch: { routing: { balancedThresholds } } } });
+      assert.ok(invalid.isError, "阈值 Schema 必须拒绝越界、小数、字符串和未知字段");
+    }
 
     const modeRes = await client.callTool({ name: "ui_set_quota_mode", arguments: { mode: "free_only" } });
     assert.ok(!modeRes.isError);

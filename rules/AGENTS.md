@@ -5,7 +5,7 @@ AgentDeck enables Antigravity to act as the lead architect & reviewer while dele
 > **Plugin-Scoped Global Rule**: This rule loads automatically whenever the `AgentDeck` plugin is enabled and turns off cleanly when disabled — no manual edits to `~/.gemini/config/rules/` required. If a user prefers **manual/on-demand invocation only**, respect their preference and only call `deck_dispatch` when they explicitly mention AgentDeck.
 
 ## 1. Smart Value-Driven Dispatch (`deck_dispatch` with `profile="auto"`)
-After completing upfront discovery (reading key files, confirming requirements, and narrowing the minimal file scope), proactively call `deck_dispatch` with `profile="auto"` and an accurate `taskKind`, then:
+After completing upfront discovery (reading key files, confirming requirements, and narrowing the minimal file scope), proactively call `deck_dispatch` with `profile="auto"` and an accurate `taskKind` — **UNLESS the user explicitly requests a stronger/flagship model, a specific model/effort, or a specific provider** (e.g., "use the strongest model", "use flagship", "run on official Codex account", "use gpt-6.2-astra"), in which case **honor the user's explicit choice** by passing `profile="plus-flagship"` (or `"flagship"`) and/or explicit `provider` / `model` / `reasoningEffort` instead of forcing `profile="auto"`. Then:
 1. **Auto-open the live workbench**: Immediately call `deck_open(taskId)` right after `deck_dispatch` succeeds so the user can watch real-time progress, Diffs, and rollback controls in the AgentDeck pane.
 2. **Work in parallel**: Continue non-conflicting prep work (verification scripts, DB checks, specs) while the worker runs asynchronously.
 
@@ -33,9 +33,9 @@ Handle directly without `deck_dispatch` **only** when the entire turn falls insi
 If a turn involves substantive code/SQL/script edits or deep multi-file auditing yet skips `deck_dispatch`, state the **concrete objective blocker** (e.g., MCP unavailable or tight interactive breakpoint stepping required) — never dismiss delegation with a generic excuse like "faster to handle directly".
 
 ## 3. Transparent 1-Line Collaboration Footer
-At the end of any **coding, review, debugging, or multi-file task reply**, append a single concise status line (matching the user's language) so the user always knows whether AgentDeck was triggered and why:
-- English example: `> **AgentDeck**: Dispatched (`taskKind=implement` · `gpt-6.2-sol high` · `task_xxx`) — live progress opened in AgentDeck.` or `> **AgentDeck**: Direct (handled by Antigravity) — single-file trivial edit (≤ 20 lines).`
-- Chinese example: `> **协同状态**：已触发（`taskKind=implement` · `gpt-6.2-sol high` · `task_xxx`）｜已自动打开 AgentDeck 实时进度看板。` 或 `> **协同状态**：未触发（主控端直接完成）｜原因：单文件 ≤ 20 行微调 / 纯运维操作。`
+At the end of any **coding, review, debugging, or multi-file task reply**, append a single concise status line (matching the user's language) that clearly states the channel/provider and model so the user immediately knows whether AgentDeck ran and which account/channel was used:
+- English example: `> **AgentDeck**: Dispatched (`taskKind=implement` · `Official Codex · gpt-6.2-sol high` · `task_xxx`) — live progress opened in AgentDeck.` or `> **AgentDeck**: Direct (handled by Antigravity) — single-file trivial edit (≤ 20 lines).`
+- Chinese example: `> **协同状态**：已触发（`taskKind=implement` · `Codex 官方账号 · gpt-6.2-sol high` · `task_xxx`）｜已自动打开 AgentDeck 实时进度看板。` 或 `> **协同状态**：未触发（主控端直接完成）｜原因：单文件 ≤ 20 行微调 / 纯运维操作。`
 
 ## 4. Non-Blocking Fallback
 If AgentDeck MCP is unavailable or fails after one status re-check, fall back immediately to Antigravity or a built-in subagent so user work is never blocked. See the `agent-orchestration` skill for detailed dispatch, hybrid-split, and acceptance procedures.

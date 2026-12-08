@@ -234,6 +234,17 @@ details[open] > summary::before { transform: rotate(135deg); }
 .mode-options button { display: grid; grid-template-columns: 13px minmax(0, 1fr); align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 8px; text-align: start; background: var(--bg-canvas); overflow-wrap: anywhere; }
 .mode-options button[aria-pressed="true"] { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 42%, var(--border-subtle)); }
 .mode-options button:hover:not(:disabled) { border-color: var(--accent); }
+/* 阈值与命中预览沿用模式卡片，窄屏自然换行，不扩张网格最小宽度。 */
+.balanced-thresholds { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; margin-top: 12px; font-size: 11px; }
+.balanced-thresholds > strong { flex-basis: 100%; }
+.balanced-thresholds label { display: inline-flex; align-items: center; gap: 3px; }
+.balanced-thresholds input { width: 52px; min-width: 0; padding: 4px; border: 1px solid var(--border-control); border-radius: 5px; background: var(--bg-card); color: var(--fg); font: inherit; }
+.balanced-thresholds .button { padding: 4px 8px; font-size: 11px; }
+.routing-preview { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-subtle); min-width: 0; }
+.routing-preview h3 { margin: 0 0 5px; font-size: 12px; }
+.routing-preview-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 5px 0; font-size: 11px; overflow-wrap: anywhere; }
+.routing-preview-row small { font-size: 10px; }
+.routing-active { display: inline-block; margin: 3px; padding: 1px 4px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 9px; font-weight: 500; }
 .mode-indicator { width: 12px; height: 12px; border: 1px solid var(--border-control); border-radius: 50%; }
 [aria-pressed="true"] .mode-indicator { border: 4px solid var(--accent); background: var(--bg-card); }
 .responsive-table { table-layout: fixed; width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 12px; overflow-wrap: anywhere; }
@@ -246,6 +257,8 @@ details[open] > summary::before { transform: rotate(135deg); }
 .responsive-table :is(th, td):last-child { padding-inline-end: 0; }
 .responsive-table td small { display: block; color: var(--muted); }
 .matrix-table th:nth-child(2) { width: 25%; }
+.slot-select { display: block; width: 100%; min-width: 0; max-width: 100%; padding: 6px 22px 6px 7px; border: 1px solid var(--border-control); border-radius: 6px; background: var(--bg-card); color: var(--fg); font: inherit; text-overflow: ellipsis; }
+.slot-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .matrix-table th:nth-child(n+3):nth-child(-n+5) { width: 9%; }
 .ledger-table th:first-child, .recent-table th:first-child { width: 29%; }
 .panel > .responsive-table + .muted { margin-top: 6px; }

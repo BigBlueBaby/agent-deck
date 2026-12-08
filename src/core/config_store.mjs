@@ -18,6 +18,18 @@ const CONFIG_FILENAME = "config.json";
 const UPDATE_MIRROR_MODES = new Set(["auto", "direct", "mirror"]);
 
 /**
+ * 将本地旧配置归一化为剩余百分比；经济线启用时，免费线不得高于经济线。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+export function normalizeBalancedThresholds(value) {
+  const percent = (raw, fallback) => Number.isInteger(raw) ? Math.max(0, Math.min(80, raw)) : fallback;
+  const ecoRemainingPercent = percent(value?.ecoRemainingPercent, 25);
+  const free = percent(value?.freeRemainingPercent, 10);
+  return { ecoRemainingPercent, freeRemainingPercent: ecoRemainingPercent > 0 ? Math.min(free, ecoRemainingPercent) : free };
+}
+
+/**
  * 构建开源默认配置模板（跨平台零硬编码）。
  *
  * @returns {object} 默认配置对象
@@ -39,6 +51,8 @@ export function buildDefaultConfig() {
     },
     routing: {
       quotaMode: "balanced", // "burst" | "balanced" | "free_only"
+      // 两窗口任一剩余比例触线即切换；0 关闭对应自动切换。
+      balancedThresholds: { ecoRemainingPercent: 25, freeRemainingPercent: 10 },
       parallaxUrl: process.env.AGENT_DECK_PARALLAX_URL || "https://parallax.zzz.sd/",
       parallaxSyncTtlHours: Number(process.env.AGENT_DECK_PARALLAX_TTL_HOURS || 72),
       activeAdapter: "codex",
@@ -135,6 +149,7 @@ export function loadConfig(dataDir) {
   try {
     const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
     const merged = deepMerge(defaults, parsed);
+    merged.routing.balancedThresholds = normalizeBalancedThresholds(merged.routing.balancedThresholds);
     merged.guardrails.activePreset = normalizePresetId(merged.guardrails?.activePreset);
     merged.ui.updateMirrorMode = UPDATE_MIRROR_MODES.has(merged.ui.updateMirrorMode) ? merged.ui.updateMirrorMode : "auto";
     merged.ui.customUpdateMirror = normalizeMirrorPrefix(merged.ui.customUpdateMirror);
@@ -154,6 +169,7 @@ export function loadConfig(dataDir) {
 export function saveConfig(dataDir, patch = {}) {
   const current = loadConfig(dataDir);
   const next = deepMerge(current, patch);
+  next.routing.balancedThresholds = normalizeBalancedThresholds(next.routing.balancedThresholds);
 
   // 对 custom 列表特殊处理：若前端回传占位掩码 "••••" 则保留原真实 apiKey，防止误覆盖
   if (Array.isArray(patch?.providers?.custom)) {

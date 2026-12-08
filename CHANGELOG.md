@@ -4,6 +4,26 @@
 
 ---
 
+## [v2.5.0] - 2026-12-08
+
+### 中文更新说明
+
+#### ✨ 新功能与体验升级
+- **任务级强模型指定与槽位级手动锁定（关联 #1，感谢 @yewwung）**：对话明确要求旗舰/指定模型时直接透传不强切 `auto`；性能模式 `L3` 任务优先旗舰档；选模矩阵每行内嵌下拉框，随时锁定任意可用模型或切回 Parallax 自动选模。
+- **路由透明化、实时命中预览与可调均衡阈值**：模式卡新增 **当前派单命中预览**（常规 / L3 / 机械），矩阵标注 `当前生效` 槽位；3 个模式与 5 个槽位补齐双语悬停解释；均衡模式支持自定义 5h/7d 剩余降档阈值（默认 25% / 10%，设 `0` 关闭），选模依据直接写出真实触发窗口与剩余比例，并修复无免费池时的报错回落。
+- **清晰通道归属与 Codex 官方账号只读诊断（关联 #1）**：检查器、矩阵与状态行直观展示「Codex 官方账号 / Magpie 免费或付费 / 自定义网关」；扫描后直接显示 `CODEX_HOME` 来源、账号登录态、额度读取状态与大白话排查建议（全程只读，零凭据泄露）。
+- **升级生效指引优化**：升级完成后明确提示在 Plugins 菜单中先 Disable 再 Enable（或重启 Antigravity）生效。
+
+### English Release Notes
+
+#### ✨ New Features & Improvements
+- **Flagship Routing & Per-Slot Model Pinning (addresses #1, thanks @yewwung)**: Explicit flagship/model/provider requests pass straight through without forcing `auto`; Burst `L3` tasks prefer Flagship; inline matrix dropdowns let you pin any slot or return to Automatic (Parallax).
+- **Transparent Routing Preview, Hover Tips & Adjustable Balanced Thresholds**: Live **Next-Task Routing Preview** in the Mode card + **Active** badge in the matrix; plain-language hover tips on all 3 modes and 5 slots; configurable Balanced remaining-quota thresholds (default `25%` / `10%`, `0` to disable), exact window/percentage rationales, and safe Economy fallback when no free pool is configured.
+- **Clear Channel Attribution & Read-Only Codex Diagnostics (addresses #1)**: Human-readable channel labels everywhere plus read-only `CODEX_HOME` source, sign-in state, quota status, and actionable hints on scan (zero token/key exposure).
+- **Clearer Post-Upgrade Reload Prompt**: Points directly to `Plugins → AgentDeck "⋮" → Disable → Enable` (or restarting Antigravity).
+
+---
+
 ## [v2.4.3] - 2026-12-08
 
 ### 中文更新说明

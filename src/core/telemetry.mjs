@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resolveCodexHome } from "../providers/codex_plus.mjs";
+import { resolveCodexHome, readCodexAuthStatus } from "../providers/codex_plus.mjs";
 
 const QUOTA_TTL_MS = 3_000;
 const LIVE_QUOTA_TTL_MS = 60_000;
@@ -341,6 +341,27 @@ export async function getLatestCodexQuota(config, { forceLive = false, usageUrl 
   const live = await fetchLiveCodexQuota(config, { forceLive, ...(usageUrl ? { usageUrl } : {}) });
   if (live) return live;
   return readLatestCodexQuota(config, { force: forceLive });
+}
+
+/**
+ * 复用实时与本地配额采集，只输出来源、固定套餐名和读取状态，不携带认证数据。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+export async function diagnoseCodexQuota(config) {
+  // 1. 登录状态决定是否允许实时查询，避免把旧缓存当作当前登录成功。
+  const auth = readCodexAuthStatus(config);
+  const enabled = config?.providers?.codexPlus?.enabled !== false;
+  const live = enabled && auth === "chatgpt" ? await fetchLiveCodexQuota(config) : null;
+  const quota = live ?? readLatestCodexQuota(config);
+  // 2. 套餐仅接受已知名称，网关响应或日志中的任意文本不能进入诊断。
+  const plans = new Set(["free", "go", "plus", "pro", "team", "business", "enterprise", "edu"]);
+  return {
+    quotaSource: live ? "live" : quota ? "rollout" : "none",
+    planType: plans.has(quota?.planType) ? quota.planType : null,
+    liveStatus: !enabled ? "disabled" : auth === "api_key" ? "api_key_only"
+      : auth !== "chatgpt" ? "no_auth" : live ? "ok" : "unavailable",
+  };
 }
 
 /** 每次返回配额前按当前时刻重新评估窗口是否已重置，避免缓存期内停留在旧的未过期状态。 */

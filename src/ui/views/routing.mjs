@@ -1,4 +1,5 @@
 import { button, disclosure, empty, esc, icon } from "../components/common.mjs";
+import { channelLabel } from "../components/inspector.mjs";
 
 const modes = ["burst", "balanced", "free_only"];
 const slots = ["plusFlagship", "plusPrimary", "plusBoost", "plusEco", "freeFast"];
@@ -97,20 +98,52 @@ export function countdown(resetsAt, t, locale) {
   return `${t("resetsIn", span)} · ${t("resetsAtClock", clock)}`;
 }
 
-/** 三档模式使用持久配置中的当前值，写入时防重复提交。 */
-function modeCard({ t, snapshot, busy }) {
+/**
+ * 在现有模式卡片内展示阈值和服务端预览，草稿在轮询重绘时保留。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+function modeCard({ t, snapshot, busy, ui }) {
   const current = snapshot.config?.routing?.quotaMode;
+  const thresholds = snapshot.config?.routing?.balancedThresholds;
+  const eco = thresholds?.ecoRemainingPercent ?? 25;
+  const free = thresholds?.freeRemainingPercent ?? 10;
+  const draft = ui.forms.get("balanced-thresholds") ?? {};
+  const input = (name, value) => `<input type="number" name="${name}" min="0" max="80" step="1" required
+    aria-label="${esc(t(name))}" value="${esc(draft[name] ?? value)}" ${busy("config") ? "disabled" : ""}>`;
   return `<section class="card panel mode-card" data-scroll-anchor="modes"><h2>${icon("bolt", 17)}${esc(t("quotaMode"))}</h2>
     <div class="mode-options">${modes.map((mode) => `<button type="button" data-action="quota-mode" data-id="${mode}"
-      aria-pressed="${mode === current}" data-tip="${esc(t(`${mode}Help`))}" ${!current || busy("config") ? "disabled" : ""}>
+      aria-pressed="${mode === current}" data-tip="${esc(t(`${mode}Help`, eco, free))}" ${!current || busy("config") ? "disabled" : ""}>
       <span class="mode-indicator"></span><strong>${esc(t(mode))}</strong>
     </button>`).join("")}</div>
+    ${current === "balanced" ? `<form class="balanced-thresholds" data-form="balanced-thresholds">
+      <strong tabindex="0" data-tip="${esc(t("thresholdsHelp"))}">${esc(t("balancedThresholds"))}</strong>
+      <span>${esc(t("eitherWindowRemaining"))}</span>
+      <label>≤ ${input("ecoRemainingPercent", eco)}% ${esc(t("downgradeEconomy"))}</label>
+      <label>≤ ${input("freeRemainingPercent", free)}% ${esc(t("switchFree"))}</label>
+      <button type="submit" class="button" ${busy("config") ? "disabled" : ""}>${esc(t("save"))}</button>
+    </form>` : ""}
+    <div class="routing-preview"><h3>${esc(t("routingPreview"))}</h3>
+      ${["standard", "complex", "mechanical"].map((key) => {
+        const row = snapshot.routingPreview?.find((item) => item.key === key);
+        const reason = row?.reason ? row.reason.split(" · ").map((part) => t(part)).join(" · ") : t("previewPending");
+        return `<div class="routing-preview-row" data-routing-preview="${key}"><strong>${esc(t(`preview${key}`))}</strong>
+          <span>${row && !row.unavailable ? `${esc(t(row.slot))} · ${esc([row.model, row.reasoningEffort].filter(Boolean).join(" × "))}` : esc(t("unavailable"))}</span>
+          <small class="${row?.unavailable ? "negative" : "muted"}">${esc(reason)}</small></div>`;
+      }).join("")}
+    </div>
   </section>`;
 }
 
-/** 选模槽位严格读取公开投影，缺失的评分与延迟使用空值占位。 */
-function matrixCard({ t, fmt, snapshot }) {
+/**
+ * 槽位读取公开投影，生效标记只读取服务端常规任务预览；缺失指标保留空值。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+function matrixCard({ t, fmt, snapshot, busy }) {
   const policy = snapshot.modelPolicy;
+  const thresholds = snapshot.config?.routing?.balancedThresholds;
+  const active = snapshot.routingPreview?.find((row) => row.key === "standard" && !row.unavailable)?.slot;
   const columns = ["slot", "modelEffort", "score", "weight", "latency", "reason"].map((key) => t(key));
   let hasMetrics = false;
   const rows = slots.map((key) => {
@@ -120,7 +153,7 @@ function matrixCard({ t, fmt, snapshot }) {
     const cost = slot?.isFreeChannel ? `<span class="badge success-badge">${esc(t("freeChannel"))}</span>`
       : Number.isFinite(slot?.costPerTask) ? (hasMetrics = true, `$${esc(slot.costPerTask.toFixed(2))}`) : "—";
     const latency = Number.isFinite(slot?.latency) ? (hasMetrics = true, `${esc(slot.latency.toFixed(1))}s`) : "—";
-    return [`<strong>${esc(t(key))}</strong>`, `<span>${esc(model)}</span>${slot?.provider ? `<small>${esc(slot.provider)}</small>` : ""}`, score, cost, latency, esc(slot?.reason ? t(slot.reason) : "—")];
+    return [`<strong tabindex="0" data-routing-slot="${key}" data-tip="${esc(t(`${key}Help`, thresholds?.ecoRemainingPercent ?? 25, thresholds?.freeRemainingPercent ?? 10))}">${esc(t(key))}</strong>${active === key ? `<span class="routing-active">${esc(t("routingActive"))}</span>` : ""}`, slotSelect(key, slot, model, snapshot, t, busy("config")), score, cost, latency, esc(slot?.reason ? t(slot.reason) : "—")];
   });
   const rejected = policy?.rejectedHighlights ?? [];
   const invalid = policy?.invalidOverrides ?? [];
@@ -134,6 +167,38 @@ function matrixCard({ t, fmt, snapshot }) {
       ${policy?.syncError ? `<p class="negative">${esc(policy.syncError)}</p>` : ""}
     </div>
   </section>`;
+}
+
+/**
+ * 槽位锁定沿用后端的 provider:model effort 格式，失效项保留可读值供用户清除。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+function slotSelect(name, slot, model, snapshot, t, disabled) {
+  // 1. 按公开可用清单展开强度，免费槽位只接受明确确认免费的候选。
+  const groups = new Map();
+  const values = new Set();
+  const raw = snapshot.config?.routing?.slotOverrides?.[name];
+  const current = typeof raw === "string" ? raw : raw?.model
+    ? `${raw.provider ? `${raw.provider}:` : ""}${raw.model}${raw.reasoningEffort || raw.effort ? ` ${raw.reasoningEffort || raw.effort}` : ""}` : "";
+  for (const entry of snapshot.modelPolicy?.eligibleModels ?? []) {
+    if (name === "freeFast" && entry.isFreeChannel !== true) continue;
+    const label = channelLabel(entry, snapshot, t);
+    const options = groups.get(label) ?? [];
+    for (const effort of entry.efforts?.length ? entry.efforts : [entry.provider === "codex-plus" ? "high" : ""]) {
+      const value = `${entry.provider}:${entry.model}${effort ? ` ${effort}` : ""}`;
+      if (values.has(value)) continue;
+      values.add(value);
+      options.push(`<option value="${esc(value)}" ${value === current ? "selected" : ""}>${esc(`${label} · ${entry.model}${effort ? ` × ${effort}` : ""}`)}</option>`);
+    }
+    groups.set(label, options);
+  }
+  // 2. 自动项与锁定项同时可见；旧格式或下线模型不被静默清空。
+  const retained = current && !values.has(current) ? `<option value="${esc(current)}" selected>${esc(t("retainedOverride", current))}</option>` : "";
+  return `<select class="slot-select" data-slot-override="${name}" aria-label="${esc(t("slotChoice", t(name)))}" ${disabled || !snapshot.config ? "disabled" : ""}>
+    <option value="" ${!current ? "selected" : ""}>${esc(t("slotAutomatic", model))}</option>${retained}
+    ${[...groups].map(([label, options]) => `<optgroup label="${esc(label)}">${options.join("")}</optgroup>`).join("")}</select>
+    ${slot?.provider ? `<small>${esc(channelLabel(slot, snapshot, t))}</small>` : ""}`;
 }
 
 /** 消耗账本保留服务端按模型、强度和供应商的分组，以及最近 20 轮记录。 */

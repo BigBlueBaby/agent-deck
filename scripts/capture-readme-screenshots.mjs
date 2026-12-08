@@ -185,10 +185,26 @@ function buildDemo(locale, scene, version, release) {
       byModelEffort: [{ ...usage, runs: recent.length }],
       recent,
     },
-    modelPolicy: { source: "parallax", syncedAt: at(4), slots: Object.fromEntries(slots) },
+    modelPolicy: {
+      source: "parallax", syncedAt: at(4), slots: Object.fromEntries(slots),
+      eligibleModels: [
+        { provider: "codex-plus", model: "gpt-6.2-astra", efforts: ["high", "xhigh"], isFreeChannel: false },
+        { provider: "codex-plus", model: task.model, efforts: ["medium", "high", "xhigh"], isFreeChannel: false },
+        { provider: "magpie", model: magpieModel, efforts: ["max"], isFreeChannel: true },
+      ],
+    },
+    routingPreview: [
+      { key: "standard", slot: "plusPrimary", model: task.model, reasoningEffort: "high", provider: "codex-plus", channelKind: "codex-official", reason: "均衡模式默认选型 · plusPrimary" },
+      { key: "complex", slot: "plusFlagship", model: "gpt-6.2-astra", reasoningEffort: "high", provider: "codex-plus", channelKind: "codex-official", reason: "复杂任务且配额宽裕（5h 剩余 > 50%，7d 剩余 > 40%） · plusFlagship" },
+      { key: "mechanical", slot: "freeFast", model: magpieModel, reasoningEffort: "max", provider: "magpie", channelKind: "magpie-free", reason: "机械任务优先免费 · freeFast" },
+    ],
     config: {
       ui: { locale, sidebarWidth: 248, quotaDisplayMode: "remaining", autoCheckUpdates: !scene.update },
-      routing: { quotaMode: "balanced", activeAdapter: "codex" },
+      routing: {
+        quotaMode: "balanced", activeAdapter: "codex",
+        balancedThresholds: { ecoRemainingPercent: 25, freeRemainingPercent: 10 },
+        slotOverrides: { plusFlagship: "", plusPrimary: "", plusBoost: "", plusEco: "", freeFast: "" },
+      },
       runtimes: { codex: { enabled: true, executablePath: "", codexHome: "" } },
       providers: {
         codexPlus: { enabled: true },
@@ -203,7 +219,14 @@ function buildDemo(locale, scene, version, release) {
     guardrailPresets: listGuardrailPresets(),
   };
   const environmentStatus = {
-    codex: { available: true, version: "0.171.0", executablePath: "/usr/local/bin/codex", codexHome: "/workspace/.codex" },
+    codex: {
+      available: true, version: "0.171.0", executablePath: "/usr/local/bin/codex", codexHome: "/workspace/.codex",
+      codexHomeSource: "default", authStatus: "chatgpt", modelsCount: 2,
+      diagnostics: {
+        officialEnabled: true, codexHomeSource: "default", authStatus: "chatgpt",
+        quotaSource: "live", planType: "plus", liveStatus: "ok", readyForOfficialAccount: true, issueCode: "",
+      },
+    },
     claude: { available: false },
     magpie: {
       reachable: true, baseUrl: magpieUrl, totalModels: 3, nextCursor: null,

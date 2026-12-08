@@ -1,4 +1,30 @@
 const labels = {
+  channelCodex: ["Codex 官方账号", "Official Codex account"],
+  channelMagpie: ["Magpie 本地网关", "Magpie local gateway"],
+  channelMagpieFree: ["Magpie 本地网关（免费通道）", "Magpie local gateway (free)"],
+  channelMagpiePaid: ["Magpie 本地网关（付费/订阅）", "Magpie local gateway (paid/subscription)"],
+  channelCustomFree: ["自定义网关 · {0}（免费）", "Custom gateway · {0} (free)"],
+  channelCustomApi: ["自定义网关 · {0}（API）", "Custom gateway · {0} (API)"],
+  slotAutomatic: ["自动（Parallax）· {0}", "Automatic (Parallax) · {0}"],
+  slotChoice: ["{0}选模", "Model for {0}"],
+  retainedOverride: ["已保存锁定 · {0}（请核对可用性）", "Saved lock · {0} (check availability)"],
+  accountLogin: ["账号登录态", "Account login"], quotaReadStatus: ["额度读取状态", "Quota reading"],
+  homeSource_config: ["来自配置", "From settings"], homeSource_env: ["来自环境变量", "From environment"],
+  homeSource_default: ["默认目录", "Default directory"],
+  auth_chatgpt: ["ChatGPT 账号已登录", "ChatGPT account signed in"], auth_api_key: ["API Key 模式", "API key mode"],
+  auth_missing: ["未找到登录信息", "No login found"], auth_invalid: ["登录文件无法读取", "Login file unreadable"],
+  quotaSource_live: ["实时额度", "Live quota"], quotaSource_rollout: ["历史记录额度", "Quota from history"],
+  quotaSource_none: ["暂无额度数据", "No quota data"],
+  liveStatus_ok: ["实时读取正常", "Live reading available"], liveStatus_disabled: ["官方通道已停用", "Official channel disabled"],
+  liveStatus_no_auth: ["缺少有效账号登录", "No valid account login"], liveStatus_api_key_only: ["API Key 无订阅配额", "API key has no subscription quota"],
+  liveStatus_unavailable: ["实时读取暂不可用", "Live reading unavailable"],
+  codexIssue_cli_missing: ["未找到可用 Codex CLI，请安装 @openai/codex 或核对执行路径。", "Codex CLI is unavailable. Install @openai/codex or check its executable path."],
+  codexIssue_official_disabled: ["官方账号通道已停用；需要使用时开启下方官方账号开关。", "The official account channel is disabled. Enable the official account switch below to use it."],
+  codexIssue_home_missing: ["Codex 数据目录不存在，请核对 CODEX_HOME 后运行 codex login。", "The Codex data directory is missing. Check CODEX_HOME, then run codex login."],
+  codexIssue_auth_invalid: ["登录文件无法读取，请核对 CODEX_HOME 并重新运行 codex login。", "The login file cannot be read. Check CODEX_HOME and run codex login again."],
+  codexIssue_auth_missing: ["未找到账号登录，请在相同 CODEX_HOME 下运行 codex login。", "No account login found. Run codex login with the same CODEX_HOME."],
+  codexIssue_api_key_no_quota: ["当前使用 API Key，没有 ChatGPT 订阅的 5h/7d 配额；需要订阅通道时运行 codex login。", "API key mode has no ChatGPT subscription 5h/7d quota. Run codex login to use a subscription account."],
+  codexIssue_quota_unavailable: ["暂未读到额度，请检查网络后重新扫描，或运行一次 Codex 后再试。", "Quota is unavailable. Check your connection and scan again, or run Codex once and retry."],
   tasks: ["工单台", "Tasks"], routing: ["策略与用量", "Routing & Quotas"], setup: ["执行器与设置", "Agents & Setup"],
   shortTasks: ["工单", "Tasks"], shortRouting: ["策略", "Routing"], shortSetup: ["设置", "Setup"],
   navigation: ["主导航", "Main navigation"], language: ["界面语言", "Language"], switchLanguage: ["切换至英语", "Switch to Chinese"],
@@ -37,7 +63,7 @@ const labels = {
   file_reverted: ["文件回滚", "File reverted"], agent_message: ["执行器消息", "Worker message"], web_search: ["检索", "Search"],
   warning: ["告警", "Warning"], error: ["错误", "Error"], session: ["会话", "Session"], tool: ["工具调用", "Tool call"],
   inspector: ["工单检查器", "Task inspector"], repository: ["仓库", "Repository"], branch: ["分支", "Branch"],
-  modelEffort: ["模型 × 强度", "Model × effort"], provider: ["供应商", "Provider"], netChanges: ["改动行数", "Lines changed"],
+  modelEffort: ["模型 × 强度", "Model × effort"], provider: ["通道 / Provider", "Channel / Provider"], netChanges: ["改动行数", "Lines changed"],
   routingReason: ["Parallax 选模依据", "Parallax rationale"], telemetry: ["双端用量", "Usage by agent"],
   noTelemetry: ["暂无遥测记录", "No telemetry available"], turns: ["步数 / 轮次", "Steps / turns"], toolCalls: ["工具次数", "Tool calls"],
   input: ["输入 Token", "Input tokens"], output: ["输出 Token", "Output tokens"], cache: ["缓存命中率", "Cache hit rate"],
@@ -50,9 +76,26 @@ const labels = {
   revertDone: ["文件已回滚", "File reverted"], loading: ["加载中…", "Loading…"], noDiff: ["暂无文本差异", "No text diff"],
   sync: ["同步 Parallax", "Sync Parallax"], synced: ["策略已同步", "Policy synced"], syncFailed: ["同步失败", "Sync failed"],
   quotaMode: ["配额调度模式", "Quota modes"], burst: ["性能优先 Burst", "Performance (Burst)"], balanced: ["均衡省流 Balanced", "Balanced"],
-  free_only: ["仅免费通道 Free-Only", "Free-Only"], burstHelp: ["复杂任务优先用强模型。官方额度耗尽时，有可用免费通道就切过去。", "Prefer stronger models for complex work. Fall back to a free channel if one is available when quota runs out."],
-  balancedHelp: ["额度快用完时自动换到更省的模型，给后续任务留出余量。", "Use a lower-cost model as quota runs low, leaving room for later tasks."],
-  free_onlyHelp: ["只选标记为免费的通道。没有可用通道时，派单会失败。", "Use channels marked as free. Dispatch fails if none are available."],
+  free_only: ["仅免费通道 Free-Only", "Free-Only"], burstHelp: ["L3 未耗尽时用旗舰，其余开发用主力，机械任务用经济。任一窗口已用 ≥99% 且有免费池时切免费；不使用均衡剩余阈值 {0}% / {1}%。", "L3 uses Flagship before exhaustion; other development uses Primary, routine work Economy. Switch to a free pool when either window is ≥99% used and one is available. Balanced remaining thresholds {0}% / {1}% do not apply."],
+  balancedHelp: ["常规开发用主力；任一窗口剩余 ≤{0}% 降经济、≤{1}% 切免费（0 关闭对应切换）。机械优先免费，无免费池留经济。两窗口剩余 >50% / >40% 时 L3 用旗舰；5h 重置前 90 分钟内 L1/L2 升档。", "Primary for everyday development; either window ≤{0}% left uses Economy, ≤{1}% uses Free (0 disables that switch). Routine work prefers Free, or Economy without a free pool. With >50% / >40% left, L3 uses Flagship; L1/L2 use Boost within 90 minutes of the 5h reset."],
+  free_onlyHelp: ["只选确认免费的通道，没有可用免费池时明确报错。均衡剩余阈值 {0}% / {1}% 在此模式不生效。", "Only confirmed free channels are allowed; dispatch reports an error if none are available. Balanced remaining thresholds {0}% / {1}% do not apply."],
+  balancedThresholds: ["均衡降档阈值", "Balanced thresholds"],
+  eitherWindowRemaining: ["5h/7d 任一窗口剩余", "Either 5h/7d window left"],
+  downgradeEconomy: ["降档经济", "Economy"], switchFree: ["切免费", "Free"],
+  ecoRemainingPercent: ["经济档剩余阈值", "Economy remaining threshold"],
+  freeRemainingPercent: ["免费档剩余阈值", "Free remaining threshold"],
+  thresholdsHelp: ["填 0–80 的整数，设为 0 可关闭对应自动切换。经济线启用时，免费线高于经济线会自动调低到经济线；机械任务仍优先免费。", "Enter integers from 0 to 80; set 0 to disable the corresponding automatic switch. When Economy is enabled, a higher Free threshold is lowered to the Economy threshold. Routine tasks still prefer Free."],
+  thresholdsInvalid: ["阈值须为 0–80 的整数", "Thresholds must be integers from 0 to 80"],
+  routingPreview: ["当前派单命中预览", "Current dispatch preview"],
+  previewstandard: ["常规开发 / 审查", "Development / review"],
+  previewcomplex: ["复杂攻坚 L3", "Complex work L3"], previewmechanical: ["机械批处理", "Routine batches"],
+  previewPending: ["等待服务端路由预览", "Waiting for server routing preview"],
+  routingActive: ["当前生效", "Active now"],
+  plusFlagshipHelp: ["性能模式 L3 未耗尽时优先；均衡模式 L3 在 5h 剩余 >50%、7d >40% 且未触发 {0}% / {1}% 切换线时使用。可锁定模型，不改变触发条件。", "Preferred for L3 in Burst before exhaustion; Balanced L3 uses it with >50% left in 5h and >40% in 7d, without hitting the {0}% / {1}% switch lines. Pinning changes the model, not the trigger."],
+  plusPrimaryHelp: ["性能模式常规开发、均衡模式未触发剩余 {0}% / {1}% 阈值且未升档时使用。适合日常开发与审查。", "Everyday development in Burst; Balanced work when neither remaining threshold {0}% / {1}% nor a boost applies. Suited to development and review."],
+  plusBoostHelp: ["均衡模式距 5h 重置 ≤90 分钟，且 5h 剩余 >50%、7d >40%、未触发 {0}% / {1}% 切换线时，L1/L2 使用升档。", "Balanced L1/L2 uses Boost within 90 minutes of the 5h reset, with >50% left in 5h and >40% in 7d, without hitting the {0}% / {1}% switch lines."],
+  plusEcoHelp: ["均衡模式任一窗口剩余 ≤{0}% 时使用（0 关闭）；触发免费线 {1}% 或机械任务但无免费池时也留在这里。性能模式机械任务用此档。", "Balanced uses Economy when either window has ≤{0}% left (0 disables it), or when the Free line {1}% / routine work needs a free pool but none is available. Burst routine tasks use it too."],
+  freeFastHelp: ["仅免费模式始终使用；均衡模式机械任务或任一窗口剩余 ≤{1}%（0 关闭）时优先。性能模式任一窗口已用 ≥99% 时兜底；均衡经济线为 {0}%。均须确认免费池可用。", "Always used in Free-Only. Balanced prefers it for routine work or either window ≤{1}% left (0 disables the switch). Burst falls back here at ≥99% used. Balanced Economy line is {0}%. Requires an available confirmed free pool."],
   quotaSaved: ["已更新配额模式", "Quota mode updated"], quotaMonitor: ["实时配额与用量", "Quota & usage monitor"],
   resetsIn: ["{0} 后重置", "Resets in {0}"], resetsAtClock: ["重置于 {0}", "at {0}"], awaitingReset: ["窗口已重置 · 待下次执行同步", "Window reset · updates on next run"], sampledAt: ["本地日志 · {0}", "Local log · {0}"], liveSampledAt: ["实时 · {0}", "Live · {0}"], refreshed: ["已刷新最新数据与实时配额", "Refreshed live status & quota"],
   remainingShort: ["剩余", "Remaining"], usedShort: ["已用", "Used"], quotaRemaining: ["剩余 {0}", "{0} left"], quotaUsed: ["已用 {0}", "{0} used"], switchQuotaDisplay: ["切换剩余 / 已用展示", "Toggle remaining / used display"],
@@ -76,6 +119,10 @@ const labels = {
   "配额达到均衡降档阈值": ["配额达到均衡降档阈值", "Quota reached the Balanced downgrade threshold"],
   "临近重置且配额充裕": ["临近重置且配额充裕", "Quota available near reset"],
   "均衡模式默认选型": ["均衡模式默认选型", "Default Balanced selection"],
+  "性能模式的高复杂度任务优先旗舰": ["性能模式的高复杂度任务优先旗舰", "Burst prefers Flagship for complex work"],
+  "复杂任务且配额宽裕（5h 剩余 > 50%，7d 剩余 > 40%）": ["复杂任务且配额宽裕（5h 剩余 > 50%，7d 剩余 > 40%）", "Complex work with ample quota (>50% left in 5h, >40% in 7d)"],
+  "无可用免费池，保留经济档": ["无可用免费池，保留经济档", "No free pool available; staying on Economy"],
+  "均衡降档线": ["均衡降档线", "Economy threshold"], "免费兜底线": ["免费兜底线", "Free fallback threshold"],
   ledger: ["历史消耗账本", "Usage ledger"], recentRuns: ["最近 {0} 轮", "Latest {0} runs"], runs: ["执行轮数", "Runs"], task: ["工单", "Task"],
   scan: ["一键扫描本机环境", "Scan local environment"], scanned: ["环境扫描完成", "Environment scan complete"],
   scanning: ["正在扫描环境…", "Scanning environment…"], scanNeeded: ["扫描后可查看运行时与模型目录。", "Scan to see runtimes and model catalogs."],
@@ -195,5 +242,14 @@ const labels = {
 /** 创建当前语言的译文函数，保留服务端原始值并按位置插入计数。 */
 export function translator(locale) {
   const index = locale === "en" ? 1 : 0;
-  return (key, ...args) => (labels[key]?.[index] ?? key).replace(/\{(\d+)\}/g, (_, position) => args[position] ?? "");
+  return (key, ...args) => {
+    let text = labels[key]?.[index] ?? key;
+    // 实时路由依据保留服务端数字，只翻译固定词句，不在界面重新计算规则。
+    if (index === 1 && !labels[key] && typeof key === "string") {
+      text = key.split(/( · |；)/).map((part) => labels[part]?.[1] ?? part
+        .replace(/(5h|7d) 剩余 (\d+)%（≤ (\d+)% (均衡降档线|免费兜底线)）/g,
+          (_, window, remaining, line, label) => `${window}: ${remaining}% left (≤ ${line}% ${labels[label][1]})`)).join("");
+    }
+    return text.replace(/\{(\d+)\}/g, (_, position) => args[position] ?? "");
+  };
 }

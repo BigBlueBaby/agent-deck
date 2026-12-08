@@ -15,7 +15,7 @@ Before calling `deck_dispatch`:
 2. Put verified facts (exact file paths, symbols, constraints, error logs) directly in `brief` so the worker does not waste turns redoing discovery.
    - Antigravity must fetch external MCP data (databases, documents, APIs, search, issue trackers, etc.) before dispatch and put a verified summary in `brief`; background non-interactive Codex uses `approval_policy="never"`, so calling external MCP tools without prior approval configuration can be blocked.
 3. Provide concrete `acceptanceCriteria` that you can verify after the worker finishes.
-4. Keep `profile="auto"` and choose the right `taskKind` (`implement` | `review` | `debug` | `mechanical`) so the Parallax dynamic policy and user's active quota mode (`burst` / `balanced` / `free_only`) pick the optimal model automatically.
+4. Default to `profile="auto"` with the right `taskKind` (`implement` | `review` | `debug` | `mechanical`) so Parallax dynamic policy and the user's active quota mode (`burst` / `balanced` / `free_only`) pick the optimal model automatically. If the user explicitly asks for a flagship/strong model or a specific provider/model/effort (e.g., "use the strongest model" or "use my official Codex account"), pass `profile="plus-flagship"` (or explicit `provider` / `model` / `reasoningEffort`) instead of overriding back to `auto`.
 
 ## 3. Dispatch, Auto-Open Panel & Review Loop
 1. **Dispatch & auto-open dashboard**: Call `deck_dispatch(...)`, then immediately call `deck_open(taskId)` so the live AgentDeck pane pops up automatically with the new task selected.
