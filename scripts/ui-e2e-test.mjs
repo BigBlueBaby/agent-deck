@@ -900,7 +900,7 @@ async function main() {
       const status = doc.querySelector('[data-install-phase="done"]').innerText;
       const calls = window.parent.__HOST__.calls.filter(c => c.name === "ui_install_update");
       return calls.length === 2 && calls.every(call => call.args.targetVersion === "2.3.0")
-        && status.includes("已升级到 v2.3.0") && status.includes("重新开关插件")
+        && status.includes("已升级到 v2.3.0") && status.includes("Disable") && status.includes("Enable")
         && doc.querySelector('.update-progress-track [style="width:100%"]')
         && !doc.querySelector('[data-update-action="install-update"]');
     `), "安装成功后显示新版本、满格进度和生效指引，并收起安装入口");

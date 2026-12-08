@@ -122,7 +122,10 @@ const labels = {
   updateInstalling: ["正在备份并写入新版本…", "Saving a backup and installing the new version…"],
   updateComplete: ["AgentDeck 升级完成", "AgentDeck upgrade complete"],
   updateReloadPending: ["等待重载", "Reload required"],
-  updateInstalled: ["已升级到 v{0}，重新开关插件即可生效。", "Updated to v{0}. Turn the plugin off and on again to apply it."],
+  updateInstalled: [
+    "已升级到 v{0}：请在 Plugins 列表中点 AgentDeck 右侧「⋮」菜单，先「Disable（停用）」再「Enable（启用）」（或重启 Antigravity）即可生效。",
+    "Updated to v{0}. In the Plugins list, open the \"⋮\" menu on AgentDeck and click Disable then Enable (or restart Antigravity) to apply.",
+  ],
   updateDirectSource: ["GitHub 直连", "GitHub direct"],
   updateNoTarget: ["没有可安装的新版本，请重新检查更新。", "No newer version is available to install. Check for updates again."],
   updateTargetChanged: ["可用版本已变更，请重新检查后再升级。", "The available version changed. Check for updates again before installing."],
