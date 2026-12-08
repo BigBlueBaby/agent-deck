@@ -236,15 +236,18 @@ window.__SET_THEME__ = (theme) => {
     params: { theme, styles: { variables: {} } },
   }, "*");
 };
-window.__PUSH_EVENT__ = (summary) => {
-  const maxId = Math.max(...hostState.snapshot.events.map(e => e.id));
-  hostState.snapshot.events.push({ id: maxId + 1, round: 1, eventType: "file_change", summary, createdAt: new Date().toISOString() });
+window.__PUSH_SNAPSHOT__ = () => {
   hostState.snapshot.generatedAt = new Date().toISOString();
   frame.contentWindow.postMessage({
     jsonrpc: "2.0",
     method: "ui/notifications/tool-result",
     params: { structuredContent: structuredClone(hostState.snapshot) },
   }, "*");
+};
+window.__PUSH_EVENT__ = (summary) => {
+  const maxId = Math.max(...hostState.snapshot.events.map(e => e.id));
+  hostState.snapshot.events.push({ id: maxId + 1, round: 1, eventType: "file_change", summary, createdAt: new Date().toISOString() });
+  window.__PUSH_SNAPSHOT__();
 };
 const frame = document.getElementById("app-frame");
 window.addEventListener("message", (evt) => {
@@ -294,7 +297,7 @@ window.addEventListener("message", (evt) => {
         }
       }
     } else if (name === "ui_get_file_diff") {
-      sc = { id: args.changeId, filePath: "src/core/router.mjs", diffText: "@@ -1,2 +1,3 @@\\n-oldLine\\n+newLine" };
+      sc = { id: args.changeId, filePath: "src/core/router.mjs", diffText: hostState.liveDiffText || "@@ -1,2 +1,3 @@\\n-oldLine\\n+newLine" };
     } else if (name === "ui_set_quota_mode") {
       hostState.snapshot.config.routing.quotaMode = args.mode;
       hostState.snapshot.modelPolicy.quotaMode = args.mode;
@@ -559,6 +562,54 @@ async function main() {
     assert.ok(scrollAfter >= scrollBefore - 5, `新动态插入顶部不应把用户弹回顶部：before=${scrollBefore}, after=${scrollAfter}`);
 
     // 3b. 验证工单子页切换、阶段识别、派单折叠、筛选与单条复制。
+    // 运行中也应显示文件列表和 Diff，内容更新后保留展开态并重新请求。
+    await cdp.send("Runtime.evaluate", { expression: `
+      window.__beforeLiveSnapshot = structuredClone(window.__HOST__.snapshot);
+      const sc = window.__HOST__.snapshot;
+      sc.selectedTask.status = 'running';
+      sc.tasks.find(task => task.id === sc.selectedTaskId).status = 'running';
+      sc.fileChanges[0].createdAt = '2026-12-08T00:00:00.000Z';
+      window.__PUSH_SNAPSHOT__();
+    ` });
+    await evalFrame(`doc.querySelector('[data-action="tab"][data-id="changes"]').click();`);
+    await sleep(250);
+    assert.equal(await evalFrame(`return doc.querySelectorAll('details.file-row').length;`), 2,
+      "运行中改动页应显示实时文件列表");
+    await evalFrame(`doc.querySelector('details[data-change="fc1"] summary').click();`);
+    for (let i = 0; i < 25; i++) {
+      if (await evalFrame(`return doc.querySelector('details[data-change="fc1"][open]')?.innerText.includes('newLine');`)) break;
+      await sleep(100);
+    }
+    assert.ok(await evalFrame(`return doc.querySelector('details[data-change="fc1"][open]')?.innerText.includes('newLine');`));
+    assert.equal(await evalFrame(`return doc.querySelectorAll('[data-action="revert"]').length;`), 0,
+      "运行中禁止显示回滚按钮");
+    const beforeLiveCalls = (await cdp.send("Runtime.evaluate", { expression:
+      `window.__HOST__.calls.filter(call => call.name === 'ui_get_file_diff' && call.args.changeId === 'fc1').length`, returnByValue: true })).result.value;
+    await cdp.send("Runtime.evaluate", { expression: `
+      window.__HOST__.liveDiffText = '@@ -1 +1,2 @@\\n-oldLine\\n+liveUpdatedLine\\n+anotherLiveLine';
+      const change = window.__HOST__.snapshot.fileChanges[0];
+      change.addedLines += 1;
+      change.createdAt = '2026-12-08T00:00:01.000Z';
+      window.__PUSH_SNAPSHOT__();
+    ` });
+    for (let i = 0; i < 25; i++) {
+      if (await evalFrame(`return doc.querySelector('details[data-change="fc1"][open]')?.innerText.includes('liveUpdatedLine');`)) break;
+      await sleep(100);
+    }
+    assert.ok(await evalFrame(`return doc.querySelector('details[data-change="fc1"][open]')?.innerText.includes('liveUpdatedLine');`),
+      "文件更新后保持展开并自动展示最新 Diff");
+    const afterLiveCalls = (await cdp.send("Runtime.evaluate", { expression:
+      `window.__HOST__.calls.filter(call => call.name === 'ui_get_file_diff' && call.args.changeId === 'fc1').length`, returnByValue: true })).result.value;
+    assert.ok(afterLiveCalls > beforeLiveCalls, "签名变化必须重新调用 ui_get_file_diff");
+    assert.equal(await evalFrame(`return doc.querySelectorAll('[data-action="revert"]').length;`), 0);
+    // 恢复展示工单，防止运行态测试数据混入后续界面验收。
+    await evalFrame(`doc.querySelector('details[data-change="fc1"] summary').click();`);
+    await cdp.send("Runtime.evaluate", { expression: `
+      window.__HOST__.snapshot = window.__beforeLiveSnapshot;
+      delete window.__HOST__.liveDiffText;
+      window.__PUSH_SNAPSHOT__();
+    ` });
+    await sleep(250);
     await evalFrame(`doc.querySelector('[data-action="tab"][data-id="changes"]').click();`);
     await sleep(250);
     await evalFrame(`doc.querySelector('details.file-row summary')?.click();`);

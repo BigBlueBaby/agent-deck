@@ -4,6 +4,30 @@
 
 ---
 
+## [v2.4.3] - 2026-12-08
+
+### 中文更新说明
+
+#### 🔧 修复与体验升级
+- **支持任务运行中实时查看文件改动与红绿 Diff（边改边看）**：
+  - 修复此前工单执行期间动态已提示“记录文件变更”、但顶部「改动」页签一直显示 `0` 直到整轮结束才出现的问题；
+  - 现在写任务首次改动文件就会立即出现在「改动」列表，后续高频改动自动合并节流并按文件哈希复用未变文件的 Diff，既实时又不卡顿；
+  - 同轮内同一文件被反复修改时保留稳定行 ID，你已展开查看的 Diff 不会跳合收起，而是自动热刷新为最新代码差异；运行中继续锁定「安全回滚」按钮，等进入待验收再开放单文件回滚。
+- **跨平台三端 CI 守门**：
+  - 修复 macOS 临时目录软链接在冒烟测试中的路径比对问题，上线 Ubuntu / macOS / Windows 三平台自动化 CI 校验。
+
+### English Release Notes
+
+#### 🔧 Fixes & Improvements
+- **Live File Changes & Hot-Refreshing Diffs While Running**:
+  - Fixed the issue where the **Changes** tab stayed at `0` until a run finished even after file-change events appeared in the activity feed.
+  - File changes now appear immediately during write runs (throttled and hash-cached so unchanged files skip redundant diffs).
+  - Stable row IDs keep expanded file rows open when the same file is edited again, automatically hot-refreshing the Diff view while keeping single-file rollback safely locked until review.
+- **Cross-Platform 3-OS CI Coverage**:
+  - Fixed macOS `/var -> /private/var` temp-path matching in smoke tests and enabled automated Ubuntu, macOS, and Windows CI checks.
+
+---
+
 ## [v2.4.2] - 2026-12-07
 
 ### 中文更新说明

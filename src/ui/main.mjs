@@ -17,7 +17,7 @@ const widthLimit = (width) => Math.max(200, Math.min(420, Math.round(Number(widt
 const ui = {
   view: "tasks", tab: "activity", width: 268, collapsed: false, reasoning: false, quotaDisplay: "remaining",
   search: { tasks: "", files: "", models: "" }, taskFilter: "all", fileFilter: "all", timelineFilter: "all",
-  requestedTask: undefined, diffs: new Map(), cancelling: new Set(),
+  requestedTask: undefined, diffs: new Map(), diffSignatures: new Map(), cancelling: new Set(),
   forms: new Map(), models: null, provider: null, probes: new Map(), environment: null,
 };
 
@@ -501,6 +501,17 @@ function acceptSnapshot(value) {
   const next = snapshotFingerprint(incoming);
   if (next === fingerprint) return true;
   const previousId = snapshot.selectedTaskId;
+  // 1. 同一行内容改变即失效缓存；无关快照保留缓存与展开状态。
+  const signatures = new Map((incoming.fileChanges || []).map((change) => [change.id,
+    JSON.stringify([change.changeType, change.addedLines, change.removedLines, change.createdAt, change.reverted])]));
+  const refreshDiffs = [];
+  for (const id of ui.diffs.keys()) {
+    if (!signatures.has(id) || signatures.get(id) !== ui.diffSignatures.get(id)) {
+      ui.diffs.delete(id);
+      if (signatures.has(id)) refreshDiffs.push(id);
+    }
+  }
+  ui.diffSignatures = signatures;
   fingerprint = next;
   snapshot = incoming;
   ui.width = widthLimit(incoming.config.ui?.sidebarWidth);
@@ -515,6 +526,8 @@ function acceptSnapshot(value) {
     if (!["running", "queued"].includes(task.status)) ui.cancelling.delete(task.id);
   }
   render();
+  // 2. render 已保存当前 disclosure 状态，再为展开行拉取最新 Diff。
+  for (const id of refreshDiffs) if (disclosures.get(`file:${id}`)) void loadDiff(id);
   const upd = incoming.updateStatus;
   if (upd?.hasUpdate && upd.latestVersion && incoming.config?.ui?.autoCheckUpdates !== false &&
     !incoming.updateInstall?.requiresReload && upd.latestVersion !== incoming.config?.ui?.dismissedUpdateVersion && upd.latestVersion !== autoPromptedVersion) {
@@ -794,12 +807,16 @@ async function testProvider(provider, key, form) {
 /** 获取完整 Diff，文件行保留独立加载和重试状态。 */
 async function loadDiff(id) {
   if (!id || ui.diffs.get(id)?.loading) return;
-  ui.diffs.set(id, { loading: true });
+  const request = { loading: true };
+  ui.diffs.set(id, request);
   render();
   try {
     const data = await invoke("ui_get_file_diff", { changeId: id });
+    // 已被新快照失效的请求不能覆盖更新后的 Diff 或恢复过期缓存。
+    if (ui.diffs.get(id) !== request) return;
     ui.diffs.set(id, { data });
   } catch (error) {
+    if (ui.diffs.get(id) !== request) return;
     ui.diffs.set(id, { error: errorText(error) });
   }
   render();

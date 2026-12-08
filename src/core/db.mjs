@@ -418,19 +418,47 @@ export class DeckDb {
     }));
   }
 
+  /**
+   * 同轮按路径复用行 ID；内容未变时保留时间戳，避免已展开 Diff 无效刷新。
+   * @author BigBlueBaby & AgentDeck Contributors
+   * @since 2026-12-08
+   */
   saveFileChanges(taskId, round, changes) {
-    this.db.prepare("DELETE FROM file_changes WHERE task_id = ? AND round = ?").run(taskId, Number(round));
+    // 1. 保留仍有改动的路径，只删除本轮已恢复原样的文件。
+    const existing = this.db.prepare("SELECT * FROM file_changes WHERE task_id = ? AND round = ?").all(taskId, Number(round));
+    const byPath = new Map(existing.map((row) => [row.file_path, row]));
+    const paths = new Set(changes.map((change) => change.filePath));
+    const remove = this.db.prepare("DELETE FROM file_changes WHERE id = ?");
+    for (const row of existing) if (!paths.has(row.file_path)) remove.run(row.id);
     const stmt = this.db.prepare(`
       INSERT INTO file_changes (
         id, task_id, round, file_path, change_type, added_lines, removed_lines, diff_text,
         pre_exists, pre_content_b64, pre_snapshot_file, out_of_scope, local_only_artifact,
         warnings_json, reverted, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        change_type = excluded.change_type, added_lines = excluded.added_lines,
+        removed_lines = excluded.removed_lines, diff_text = excluded.diff_text,
+        pre_exists = excluded.pre_exists, pre_content_b64 = excluded.pre_content_b64,
+        pre_snapshot_file = excluded.pre_snapshot_file, out_of_scope = excluded.out_of_scope,
+        local_only_artifact = excluded.local_only_artifact, warnings_json = excluded.warnings_json,
+        created_at = excluded.created_at
     `);
     const ts = nowIso();
+    // 2. 同毫秒内发生的新改动也推进时间戳，供前端识别等行数的内容变化。
     for (const c of changes) {
+      const previous = byPath.get(c.filePath);
+      const warnings = JSON.stringify(c.warnings || []);
+      const unchanged = previous && previous.change_type === c.changeType &&
+        previous.added_lines === Number(c.addedLines || 0) && previous.removed_lines === Number(c.removedLines || 0) &&
+        previous.diff_text === (c.diffText || "") && previous.warnings_json === warnings &&
+        previous.out_of_scope === (c.outOfScope ? 1 : 0) && previous.local_only_artifact === (c.localOnlyArtifact ? 1 : 0) &&
+        previous.pre_exists === (c.preExists ? 1 : 0) && previous.pre_content_b64 === (c.preContentB64 ?? null) &&
+        previous.pre_snapshot_file === (c.preSnapshotFile || "");
+      const createdAt = unchanged ? previous.created_at : previous && ts <= previous.created_at
+        ? new Date(Date.parse(previous.created_at) + 1).toISOString() : ts;
       stmt.run(
-        createId("chg"),
+        previous?.id || createId("chg"),
         taskId,
         Number(round),
         c.filePath,
@@ -443,8 +471,8 @@ export class DeckDb {
         c.preSnapshotFile || "",
         c.outOfScope ? 1 : 0,
         c.localOnlyArtifact ? 1 : 0,
-        JSON.stringify(c.warnings || []),
-        ts,
+        warnings,
+        createdAt,
       );
     }
   }

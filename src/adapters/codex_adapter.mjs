@@ -507,6 +507,57 @@ export class DeckRunner {
     let toolCallsCount = 0;
     let outcome;
     let failure = "";
+    const liveDiffCache = new Map();
+    let liveSyncTimer = null;
+    let lastLiveSync = null;
+    /**
+     * 实时与最终采集共用基线、路径校验和脱敏；最终扫描补齐未上报文件。
+     * @author BigBlueBaby & AgentDeck Contributors
+     * @since 2026-12-08
+     */
+    const collectRoundChanges = (skipScopeScan) => {
+      if (baseline.readOnly) return [];
+      const dirty = !skipScopeScan && baseline.isGit ? dirtyFiles(task.repoPath) : [];
+      // 1. 仅最终采集读取 Git 状态；实时采集复用本轮 Diff 缓存。
+      const changes = collectChangesAfterRun(task.repoPath, { ...baseline, isGit: false }, task.allowedPaths,
+        safePaths(task.repoPath, [...dirty, ...hints]), config.guardrails, { cache: liveDiffCache, skipScopeScan });
+      // 2. 保留原有平台路径边界判断，公开入库内容统一脱敏。
+      return changes.filter((change) => safePaths(task.repoPath, [change.filePath]).length > 0).map((change) => {
+        if (!change.outOfScope && task.allowedPaths.length && process.platform !== "win32" &&
+          !task.allowedPaths.some((item) => change.filePath === item || change.filePath.startsWith(`${item}/`))) {
+          change = { ...change, outOfScope: true, warnings: [...change.warnings, `超出允许路径范围：${change.filePath}`] };
+        }
+        return { ...change, diffText: clean(change.diffText), warnings: change.warnings.map(clean) };
+      });
+    };
+    /**
+     * 实时采集失败保留上次记录，由后续事件或最终权威采集重试。
+     * @author BigBlueBaby & AgentDeck Contributors
+     * @since 2026-12-08
+     */
+    const syncLiveChanges = () => {
+      lastLiveSync = Date.now();
+      try {
+        const changes = collectRoundChanges(true);
+        inDeckTransaction(this.db, () => this.db.saveFileChanges(id, round, changes));
+      } catch {
+        // Windows 瞬时文件锁不能中断 worker；最终采集失败仍按原机制报告。
+      }
+    };
+    /**
+     * 首次立即同步，后续突发事件合并为最多每 800ms 一次的采集。
+     * @author BigBlueBaby & AgentDeck Contributors
+     * @since 2026-12-08
+     */
+    const scheduleLiveSync = () => {
+      if (baseline.readOnly || liveSyncTimer !== null) return;
+      const delay = lastLiveSync === null ? 0 : Math.max(0, 800 - (Date.now() - lastLiveSync));
+      if (!delay) syncLiveChanges();
+      else liveSyncTimer = setTimeout(() => {
+        liveSyncTimer = null;
+        syncLiveChanges();
+      }, delay);
+    };
     try {
       outcome = await this.adapter.run(task, brief, isResume, {
         config, providerConfig, signal,
@@ -529,10 +580,14 @@ export class DeckRunner {
             this.db.addMessage({ taskId: id, round, sender: "worker", kind: "message", content: summary });
           }
           this.db.addEvent(id, round, event.type, clean(event.summary));
+          if (event.type === "file_change" || event.files?.length > 0) scheduleLiveSync();
         },
       });
     } catch (error) {
       failure = clean(error.message || "执行器异常");
+    } finally {
+      clearTimeout(liveSyncTimer);
+      liveSyncTimer = null;
     }
     if (!failure && !signal.aborted && (outcome?.code !== 0 || outcome?.turnFailed || !turnsCount)) {
       failure = outcome?.processError ? `Codex 启动失败（${outcome.processError}）`
@@ -540,17 +595,7 @@ export class DeckRunner {
           : outcome?.code === 0 ? "Codex 退出前未报告轮次完成"
             : `Codex 提前退出（${outcome?.code ?? outcome?.signal ?? "未知状态"}）`;
     }
-    let changes = [];
-    if (!baseline.readOnly) {
-      const dirty = baseline.isGit ? dirtyFiles(task.repoPath) : [];
-      changes = collectChangesAfterRun(task.repoPath, { ...baseline, isGit: false }, task.allowedPaths,
-        safePaths(task.repoPath, [...dirty, ...hints]), config.guardrails);
-      changes = changes.filter((change) => safePaths(task.repoPath, [change.filePath]).length > 0).map((change) => {
-        if (change.outOfScope || !task.allowedPaths.length || process.platform === "win32" ||
-          task.allowedPaths.some((item) => change.filePath === item || change.filePath.startsWith(`${item}/`))) return change;
-        return { ...change, outOfScope: true, warnings: [...change.warnings, `超出允许路径范围：${change.filePath}`] };
-      });
-    }
+    const changes = collectRoundChanges(false);
     const hashes = Object.fromEntries(changes.map((change) => [change.filePath, workspaceFingerprint(task.repoPath, change.filePath)]));
     const telemetry = readCodexThreadTelemetry(threadId, config, { fresh: !isResume });
     const codexPlus = task.provider === "codex-plus";
@@ -566,9 +611,7 @@ export class DeckRunner {
     };
     const status = signal.aborted ? "cancelled" : failure ? "failed" : "reviewing";
     inDeckTransaction(this.db, () => {
-      this.db.saveFileChanges(id, round, changes.map((change) => ({
-        ...change, diffText: clean(change.diffText), warnings: change.warnings.map(clean),
-      })));
+      this.db.saveFileChanges(id, round, changes);
       this.db.addUsage({
         taskId: id, round, engine: task.provider, profile: task.profile, model: task.model, reasoningEffort: task.reasoningEffort,
         ...usage, turnsCount, toolCallsCount, durationMs: Date.now() - started,

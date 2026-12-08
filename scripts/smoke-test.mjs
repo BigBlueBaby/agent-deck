@@ -25,7 +25,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { buildDefaultConfig, loadConfig, saveConfig, sanitizeConfigForClient } from "../src/core/config_store.mjs";
 import { DeckDb } from "../src/core/db.mjs";
-import { CodexAdapter } from "../src/adapters/codex_adapter.mjs";
+import { CodexAdapter, DeckRunner } from "../src/adapters/codex_adapter.mjs";
 import { captureBaseline, collectChangesAfterRun, revertSingleFileChange } from "../src/core/git_snapshot.mjs";
 import { resolveRoutingDecision } from "../src/core/router.mjs";
 import { buildFallbackPolicy } from "../src/core/model_policy.mjs";
@@ -92,6 +92,121 @@ function testCodexMcpApprovalEvents() {
 
 async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+/**
+ * 验证实时扫描不遍历目录，新增文件缓存可复用且恢复原样会移除缓存。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+function testIncrementalDiffCache(tmpBase) {
+  const repoPath = path.join(tmpBase, "cache-repo");
+  fs.mkdirSync(repoPath);
+  const file = path.join(repoPath, "new.js");
+  const baseline = { readOnly: false, isGit: false, files: {} };
+  const cache = new Map();
+  const readdir = fs.readdirSync;
+  try {
+    // 1. 未上报的新文件不会由实时扫描发现；只读采集连文件元数据也不检查。
+    fs.readdirSync = () => { throw new Error("实时采集不应遍历目录"); };
+    fs.writeFileSync(file, "export const fresh = 1;\n");
+    assert.deepEqual(collectChangesAfterRun(repoPath, baseline, [], [], {}, { cache, skipScopeScan: true }), []);
+    const first = collectChangesAfterRun(repoPath, baseline, [], ["new.js"], {}, { cache, skipScopeScan: true });
+    assert.equal(first[0].preExists, false);
+    assert.equal(first[0].addedLines, 1);
+    const again = collectChangesAfterRun(repoPath, baseline, [], [], {}, { cache, skipScopeScan: true });
+    assert.equal(again[0], first[0], "哈希相同时直接复用同一 Diff 记录");
+    assert.deepEqual(collectChangesAfterRun(repoPath, { ...baseline, readOnly: true }, [], [], {}, { cache }), []);
+    // 2. 新文件删除后不再有本轮变动，缓存也必须清理。
+    fs.unlinkSync(file);
+    assert.deepEqual(collectChangesAfterRun(repoPath, baseline, [], [], {}, { cache, skipScopeScan: true }), []);
+    assert.equal(cache.size, 0);
+  } finally {
+    fs.readdirSync = readdir;
+  }
+}
+
+/**
+ * 模拟 worker 两次改同一文件并新增文件，验证运行中入库、脱敏与最终稳定 ID。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+async function testLiveFileChanges(tmpBase) {
+  const repoPath = path.join(tmpBase, "live-repo");
+  fs.mkdirSync(path.join(repoPath, "src"), { recursive: true });
+  const file = path.join(repoPath, "src/app.js");
+  const added = path.join(repoPath, "src/new.js");
+  fs.writeFileSync(file, "export const value = 0;\n");
+  const config = buildDefaultConfig();
+  const secret = "live-provider-secret-only-for-test";
+  config.providers.magpie.apiKey = secret;
+  const db = new DeckDb(path.join(tmpBase, "live-data"));
+  let firstId;
+  let addedId;
+  let latestTimestamp;
+  try {
+    const task = db.createTask({ title: "实时文件改动回归", repoPath, allowedPaths: ["src"], provider: "magpie" });
+    const adapter = { run: async (_task, _brief, _resume, { onEvent }) => {
+      // 1. 首拍无需等 worker 退出即可读到内容与 Diff。
+      fs.writeFileSync(file, `export const value = 1;\n// ${secret}\n`);
+      onEvent({ type: "file_change", files: ["src/app.js"], summary: "第一次修改" });
+      assert.equal(db.getTask(task.id).status, "running");
+      const first = db.listFileChanges(task.id, 1)[0];
+      assert.ok(first, "worker 运行中应立即入库");
+      firstId = first.id;
+      assert.equal(first.addedLines, 2);
+      assert.match(db.getFileChangeById(firstId).diffText, /\+export const value = 1/);
+      assert.ok(!db.getFileChangeById(firstId).diffText.includes(secret), "实时 Diff 必须脱敏");
+
+      // 2. 突发事件合并后更新原行；新增文件仍以不存在为回滚基线。
+      fs.writeFileSync(file, "export const value = 2;\nexport const extra = true;\nexport const third = 3;\n");
+      fs.writeFileSync(added, "export const fresh = true;\n");
+      onEvent({ type: "file_change", files: ["src/app.js"], summary: "第二次修改" });
+      onEvent({ type: "tool", files: ["src/new.js"], summary: "新增文件" });
+      for (let attempt = 0; attempt < 60; attempt++) {
+        const rows = db.listFileChanges(task.id, 1);
+        if (rows.length === 2 && rows.find((row) => row.id === firstId)?.addedLines === 3) break;
+        await sleep(50);
+      }
+      assert.equal(db.getTask(task.id).status, "running");
+      const rows = db.listFileChanges(task.id, 1);
+      assert.equal(rows.length, 2);
+      const second = rows.find((row) => row.filePath === "src/app.js");
+      assert.equal(second.id, firstId);
+      assert.equal(second.addedLines, 3);
+      assert.notEqual(second.createdAt, first.createdAt);
+      latestTimestamp = second.createdAt;
+      assert.match(db.getFileChangeById(firstId).diffText, /\+export const value = 2/);
+      assert.ok(!db.getFileChangeById(firstId).diffText.includes("+export const value = 1"));
+      const newFile = rows.find((row) => row.filePath === "src/new.js");
+      addedId = newFile.id;
+      assert.equal(newFile.preExists, false);
+      assert.equal(newFile.changeType, "added");
+      assert.match(db.getFileChangeById(addedId).diffText, /\+export const fresh/);
+      onEvent({ type: "turn.completed", usage: { inputTokens: 1 }, summary: "完成" });
+      // 退出前留一个待合并事件，最终采集必须负责兜底并清除定时器。
+      onEvent({ type: "file_change", files: ["src/app.js"], summary: "结束前同步" });
+      return { code: 0 };
+    } };
+    const runner = new DeckRunner({ db, adapter, getConfig: () => config, getPolicy: () => ({}) });
+    await runner.execute(task, "test", false, config, {}, null, new AbortController().signal);
+
+    // 3. 最终保存不重建 ID、不刷新未变化时间戳，且保存最终文件指纹。
+    const finished = db.getTask(task.id);
+    assert.equal(finished.status, "reviewing", finished.lastError);
+    assert.deepEqual(db.listFileChanges(task.id, 1).map((row) => row.id), [firstId, addedId]);
+    assert.equal(db.getFileChangeById(firstId).createdAt, latestTimestamp);
+    assert.equal(db.getTaskBaseline(task.id).afterHashes[1]["src/app.js"],
+      createHash("sha256").update(fs.readFileSync(file)).digest("hex"));
+    const unchanged = db.listFileChanges(task.id, 1).map((row) => db.getFileChangeById(row.id));
+    db.saveFileChanges(task.id, 1, unchanged);
+    assert.equal(db.getFileChangeById(firstId).createdAt, latestTimestamp);
+    db.saveFileChanges(task.id, 1, unchanged.filter((row) => row.id === firstId));
+    assert.equal(db.getFileChangeById(addedId), null, "只删除不再有改动的路径");
+    assert.equal(db.listFileChanges(task.id, 1)[0].id, firstId);
+  } finally {
+    db.close();
+  }
 }
 
 /** 模拟旧库中普通 id 列，验证新记录空 id 与真实零消耗的兼容行为。 */
@@ -442,6 +557,8 @@ async function main() {
     const rev = revertSingleFileChange(tmpRepo, changes[0]);
     assert.equal(rev.ok, true);
     assert.equal(fs.readFileSync(srcFile, "utf8"), "export const x = 1;\n");
+    testIncrementalDiffCache(tmpBase);
+    await testLiveFileChanges(tmpBase);
     console.log("[PASS 3/5] read-only 零扫盘、外置快照、精准行统计与单文件回滚校验通过");
 
     // 4. 三模式动态路由决策（Burst / Balanced / Free-Only + 纯自定义网关无官方账号场景）

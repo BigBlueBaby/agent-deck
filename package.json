@@ -1,6 +1,6 @@
 {
   "name": "agent-deck",
-  "version": "2.4.2",
+  "version": "2.4.3",
   "private": false,
   "type": "module",
   "description": "Multi-agent orchestration & visual review workbench for Google Antigravity (Codex CLI, Magpie, OpenAI-compatible gateways, and Parallax dynamic routing).",

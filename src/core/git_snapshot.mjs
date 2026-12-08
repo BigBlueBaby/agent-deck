@@ -190,6 +190,9 @@ function buildUnifiedDiff(repoPath, relPath, oldBuf, newAbsPath) {
       windowsHide: true,
       maxBuffer: 8 * 1024 * 1024,
     });
+    if (res.error || ![0, 1].includes(res.status)) {
+      throw res.error || new Error(res.stderr || "无法读取文件差异");
+    }
     const text = (res.stdout || "")
       .replaceAll(oldPath.replace(/\\/g, "/"), `a/${relPath}`)
       .replaceAll(targetPath.replace(/\\/g, "/"), `b/${relPath}`);
@@ -231,12 +234,20 @@ function inspectWarnings(relPath, diffText, outOfScope) {
   return warnings;
 }
 
-export function collectChangesAfterRun(repoPath, baseline, allowedPaths = [], hintedFiles = [], guardrailsConfig = {}) {
+/**
+ * 对比本轮基线；实时采集可跳过目录扫描，并按内容哈希复用 Diff（缓存限同一基线）。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-08
+ */
+export function collectChangesAfterRun(repoPath, baseline, allowedPaths = [], hintedFiles = [], guardrailsConfig = {}, options = {}) {
   if (baseline?.readOnly) return [];
   const baseFiles = baseline?.files || {};
   const candidates = new Set(Object.keys(baseFiles));
+  const cache = options.cache;
+  for (const rel of cache?.keys() || []) candidates.add(rel);
 
-  if (baseline?.isGit) {
+  // 1. 实时同步只检查基线、事件提示和已缓存的路径，最终采集再补全范围。
+  if (baseline?.isGit && !options.skipScopeScan) {
     const statusRes = runGit(repoPath, ["status", "--porcelain"]);
     if (statusRes.ok) {
       for (const rawLine of statusRes.stdout.split(/\r?\n/)) {
@@ -253,7 +264,7 @@ export function collectChangesAfterRun(repoPath, baseline, allowedPaths = [], hi
     const rel = path.isAbsolute(h) ? normalizeRelPath(path.relative(repoPath, h)) : normalizeRelPath(h);
     if (rel && !rel.startsWith("..") && !shouldSkipPath(rel)) candidates.add(rel);
   }
-  for (const rel of listFilesByScope(repoPath, allowedPaths, 120)) {
+  for (const rel of options.skipScopeScan ? [] : listFilesByScope(repoPath, allowedPaths, 120)) {
     candidates.add(rel);
   }
 
@@ -261,18 +272,27 @@ export function collectChangesAfterRun(repoPath, baseline, allowedPaths = [], hi
   for (const rel of [...candidates].sort()) {
     const abs = path.join(repoPath, rel);
     const prev = baseFiles[rel] || { exists: false, sha256: "", size: 0, snapshotFile: "" };
-    const nowExists = fs.existsSync(abs) && fs.statSync(abs).isFile();
+    const nowExists = fs.statSync(abs, { throwIfNoEntry: false })?.isFile() || false;
 
-    if (!prev.exists && !nowExists) continue;
+    if (!prev.exists && !nowExists) {
+      cache?.delete(rel);
+      continue;
+    }
     let nowHash = "";
     if (nowExists) {
-      try {
-        nowHash = hashFile(abs).sha256;
-      } catch {
-        continue;
-      }
+      // 文件占锁时整次实时同步交给调用方跳过，避免误删已有改动记录。
+      nowHash = hashFile(abs).sha256;
     }
-    if (prev.exists && nowExists && prev.sha256 === nowHash) continue;
+    if (prev.exists && nowExists && prev.sha256 === nowHash) {
+      cache?.delete(rel);
+      continue;
+    }
+    // 2. 新增文件始终相对原基线比较，不把实时采集结果写回基线。
+    const cached = cache?.get(rel);
+    if (cached && cached.sha256 === nowHash) {
+      results.push(cached.change);
+      continue;
+    }
 
     let changeType = "modified";
     if (!prev.exists && nowExists) changeType = "added";
@@ -288,7 +308,7 @@ export function collectChangesAfterRun(repoPath, baseline, allowedPaths = [], hi
     const localOnlyArtifact = false;
     const warnings = inspectWarnings(rel, diffText, outOfScope);
 
-    results.push({
+    const change = {
       filePath: rel,
       changeType,
       addedLines,
@@ -300,7 +320,9 @@ export function collectChangesAfterRun(repoPath, baseline, allowedPaths = [], hi
       outOfScope,
       localOnlyArtifact,
       warnings,
-    });
+    };
+    cache?.set(rel, { sha256: nowHash, change });
+    results.push(change);
   }
   return results;
 }
