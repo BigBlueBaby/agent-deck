@@ -38,6 +38,26 @@ function saveButton({ t, busy }, label = "save") {
   return `<button type="submit" class="button primary" ${busy("config") || busy("scan") ? "disabled" : ""}>${esc(t(label))}</button>`;
 }
 
+/**
+ * 在运行时卡片内展示只读自检。优先采用最新快照，避免扫描缓存覆盖保存后的通道状态。
+ * @author BigBlueBaby & AgentDeck Contributors
+ */
+function pluginHealthRow({ t, snapshot, ui }) {
+  const health = snapshot.pluginHealth ?? ui.environment?.plugin;
+  if (!health) return "";
+  const channelLabels = { "codex-plus": "officialAccount", magpie: "magpie", custom: "customGateways" };
+  const channels = health.readyChannels.map((channel) => t(channelLabels[channel]));
+  const rules = t(`pluginRules_${health.rulesMode}`);
+  return `<div class="runtime-heading" data-plugin-health><h3>${esc(t("pluginHealth"))}</h3>
+    <span class="badge ${health.issueCode ? "state-reviewing" : "success-badge"}">${esc(t(health.issueCode ? "pluginNeedsAttention" : "available"))}</span></div>
+    ${facts([
+      [t("pluginMcp"), esc(t("pluginMcpConnected", health.version))],
+      [t("pluginRuntime"), esc(t("pluginRuntimeFact", health.nodeVersion, rules))],
+      [t("pluginChannels"), esc(channels.join(" · ") || t("pluginNoChannels"))],
+    ])}
+    ${health.issueCode ? `<p class="muted" role="status" data-plugin-issue>${esc(t(`pluginIssue_${health.issueCode}`))}</p>` : ""}`;
+}
+
 /** 运行时检测的路径与用户可保存的覆盖值分别展示。 */
 function runtimes(ctx) {
   const { t, snapshot, ui } = ctx;
@@ -48,6 +68,7 @@ function runtimes(ctx) {
   const code = (value) => esc(value || "—");
   const status = (result) => `<span class="badge ${result?.available ? "success-badge" : ""}">${esc(t(result ? result.available ? "available" : "unavailable" : "unscanned"))}</span>`;
   return `<section class="card panel runtimes-card" data-scroll-anchor="runtimes"><h2 tabindex="0" data-tip="${esc(t("runtimesHelp"))}">${icon("terminal", 17)}${esc(t("runtimes"))}</h2>
+    ${pluginHealthRow(ctx)}
     <div class="runtime-heading"><h3>Codex CLI</h3>${status(codex)}</div>
     ${codex ? facts([[t("version"), code(codex.version)], [t("exePath"), code(codex.executablePath)],
       ["CODEX_HOME", `${code(codex.codexHome)} · ${esc(t(`homeSource_${diagnostics?.codexHomeSource || codex.codexHomeSource || "default"}`))}`],

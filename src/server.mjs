@@ -193,10 +193,56 @@ function readAppHtml() {
   return fs.readFileSync(candidate, "utf8");
 }
 
+/**
+ * 只读检查插件文件和通道开关，通道仅返回固定类别标识，不依赖环境探测或凭据。
+ * @author BigBlueBaby & AgentDeck Contributors
+ */
+export function buildPluginHealth({ appRoot, dataDir, config }) {
+  // 1. 检查运行服务的 Node 版本及本地规则文件是否可读。
+  const nodeVersion = process.versions.node;
+  const [major, minor] = nodeVersion.split(".").map(Number);
+  const nodeSupported = major > 22 || (major === 22 && minor >= 5);
+  const rulesPath = path.join(appRoot, "rules", "AGENTS.md");
+  let rules = null;
+  try {
+    if (fs.statSync(rulesPath, { throwIfNoEntry: false })?.isFile()) {
+      rules = fs.readFileSync(rulesPath, "utf8");
+    }
+  } catch {
+    // 规则在检查期间被移除或不可读时，统一报告未就绪。
+  }
+  const rulesPresent = rules !== null;
+  // 2. 默认自动派单规则也包含手动模式示例，只有独立的手动标记才表示手动按需。
+  const defaultAuto = /^#{1,6}\s+(?:\d+\.\s+)?Smart Value-Driven Dispatch\b|\bdefaults? to auto(?:matic)? dispatch\b|默认(?:启用|采用)?自动派单/im;
+  const manualOnly = /\bmanual-only\b|手动按需模式/i;
+  let rulesMode = "missing";
+  if (rulesPresent) rulesMode = manualOnly.test(rules) && !defaultAuto.test(rules) ? "manual" : "auto";
+
+  // 3. 读取当前配置开关，按类别去重，不把供应商名称、地址和凭据加入结果。
+  const providers = config?.providers ?? {};
+  const readyChannels = [];
+  if (providers.codexPlus?.enabled !== false) readyChannels.push("codex-plus");
+  if (providers.magpie && providers.magpie.enabled !== false) readyChannels.push("magpie");
+  if (providers.custom?.some((provider) => provider.enabled !== false)) readyChannels.push("custom");
+
+  let issueCode = "";
+  if (!nodeSupported) issueCode = "node_unsupported";
+  else if (!rulesPresent) issueCode = "rules_missing";
+  else if (!readyChannels.length) issueCode = "no_provider_enabled";
+
+  return {
+    version: APP_VERSION, mcpConnected: true, dispatchAvailable: true,
+    nodeVersion, nodeSupported, rulesPresent, rulesMode,
+    dataDirReady: fs.existsSync(path.join(dataDir, "workbench.sqlite")),
+    readyChannels, issueCode,
+  };
+}
+
 /** 创建可通过 stdio 或外部 Transport 连接的 AgentDeck MCP 服务。 */
 export function createDeckServer({ dataDir }) {
   const db = new DeckDb(dataDir);
   const getConfig = () => loadConfig(dataDir) ?? loadConfig();
+  const getPluginHealth = (config) => buildPluginHealth({ appRoot: APP_ROOT, dataDir, config });
   let discovery;
   // 1. 路由采用当前勾选配置，探测结果按网关配置和短时有效期复用。
   const discoveredMagpie = (config, force = false) => {
@@ -272,6 +318,7 @@ export function createDeckServer({ dataDir }) {
     return {
       generatedAt: nowIso(),
       appVersion: APP_VERSION,
+      pluginHealth: getPluginHealth(config),
       updateStatus: getCachedUpdateStatus(APP_VERSION),
       updateInstall: getInstallState(),
       selectedTaskId: selected?.id ?? "",
@@ -312,8 +359,8 @@ export function createDeckServer({ dataDir }) {
     const task = await runner.dispatchNewTask(input);
     return { taskId: task.id, task };
   });
-  register("deck_status", "查询工单执行状态和最近事件", { taskId: taskSelection.taskId }, ({ taskId }) => {
-    if (!taskId) return { tasks: db.listTasks(15).map(taskCard) };
+  register("deck_status", "查询工单执行状态和最近事件，无工单 ID 时同时检查插件与派单工具", { taskId: taskSelection.taskId }, ({ taskId }) => {
+    if (!taskId) return { tasks: db.listTasks(15).map(taskCard), pluginHealth: getPluginHealth(getConfig()) };
     return { taskId, task: requireTask(taskId), events: db.listRecentEvents(taskId, 15) };
   }, { readOnly: true });
   register("deck_read_result", "查看工单结果、变更与验收线索", {
@@ -416,7 +463,8 @@ export function createDeckServer({ dataDir }) {
     }
     const status = await environment.promise;
     const modelPolicy = resolveModelPolicy(dataDir, config, status.magpie, status.custom);
-    return { ...await snapshot({ taskId }), modelPolicy, environmentStatus: pageEnvironment(status, cursor) };
+    const current = await snapshot({ taskId });
+    return { ...current, modelPolicy, environmentStatus: { ...pageEnvironment(status, cursor), plugin: current.pluginHealth } };
   }, appRead);
   register("ui_save_config", "保存 AgentDeck 设置", { patch: configPatch, taskId: taskSelection.taskId },
     ({ patch, taskId }) => {

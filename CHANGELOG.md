@@ -4,6 +4,24 @@
 
 ---
 
+## [v2.5.1] - 2026-12-09
+
+### 中文更新说明
+
+#### 🔧 修复与体验升级
+- **修复上游网关失败原因被吞（关联 #2，感谢 @yewwung）**：执行器不再把所有上游报错笼统吞成“Codex 报告执行异常/轮次失败”；新增双层脱敏失败归因分类，按 `HTTP 404`（提示改 `chat_completions`）、`HTTP 400 / xhigh`（提示调低思考强度）、`401/403`、`429`、模型名不识别或连接超时输出大白话排查建议，并保留写入工单结论（严防任何密钥泄露）。
+- **插件生效只读自检（关联 #2）**：复用无参 `deck_status()` 与看板「执行器运行时」顶部新增紧凑 **插件与 MCP** 状态行，10 秒核验 MCP 连通、Node 版本、规则自动/手动模式与已启用通道（零副作用、不建工单）；新增 `检查 AgentDeck 插件状态` 快捷自检口令。
+- **路由原因透明化 & 工单筛选防误解**：聊天底部「协同状态」强制带出真实 `routingReason` 并明确区分「已派单 / 主控直接处理 / 手动按需 / MCP 不可用」；工单台筛选为空时提示全部工单总数并支持一键「查看全部工单」；双语文档补充 GitHub Discussions 讨论区入口与首次安装提醒。
+
+### English Release Notes
+
+#### 🔧 Fixes & Improvements
+- **Actionable Redacted Upstream Failure Diagnostics (addresses #2, thanks @yewwung)**: Stopped swallowing upstream errors into generic turn-failed messages; added double-redacted failure classification for `HTTP 404` (`chat_completions` hint), `HTTP 400 / xhigh` effort rejection, `401/403`, `429`, unknown model IDs, and timeouts — surfacing the latest actionable hint in the timeline and task outcome with zero secret leakage.
+- **Read-Only Plugin Health Self-Check (addresses #2)**: Added zero-side-effect `pluginHealth` to parameterless `deck_status()`, snapshots, and a compact **Plugin & MCP** row in **Agents & Setup** (verifying MCP, Node `>= 22.5`, auto/manual rules, and enabled channels without creating tasks).
+- **Clearer Status Footer, One-Click Filter Reset & Community Links**: The collaboration footer now always prints the real `routingReason` and distinguishes dispatched vs direct vs manual-only vs MCP errors; empty task filters now display the total task count with a 1-click **Show all tasks** button; added GitHub Discussions links and first-time install notes.
+
+---
+
 ## [v2.5.0] - 2026-12-08
 
 ### 中文更新说明

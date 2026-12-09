@@ -2,11 +2,11 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "agent-deck",
   "displayName": "AgentDeck",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "Multi-agent orchestration & visual review workbench for Antigravity: dispatch coding & review tasks to Codex CLI, Magpie, and any OpenAI-compatible provider with live progress, Diff rollback, and Parallax dynamic model routing.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "Open AgentDeck and scan my local Codex CLI and provider gateways",
+    "Check AgentDeck plugin status and scan local Codex CLI & providers (read-only)",
     "Dispatch a multi-file implementation task to AgentDeck and track its live Diff",
     "Run an independent read-only security and quality review on my uncommitted changes via AgentDeck"
   ],

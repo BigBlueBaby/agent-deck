@@ -7,7 +7,7 @@
  * 4. Burst / Balanced / Free-Only 三模式动态路由；
  * 5. 真实 Stdio MCP Server 握手、19 个工具清单、200 KB 帧预算与安全自更新。
  *
- * @author AgentDeck Contributors
+ * @author BigBlueBaby & AgentDeck Contributors
  * @since 2026-11-27
  */
 import assert from "node:assert/strict";
@@ -25,12 +25,13 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { buildDefaultConfig, loadConfig, saveConfig, sanitizeConfigForClient } from "../src/core/config_store.mjs";
 import { DeckDb } from "../src/core/db.mjs";
-import { CodexAdapter, DeckRunner } from "../src/adapters/codex_adapter.mjs";
+import { CodexAdapter, DeckRunner, providerSecrets, summarizeCodexFailure } from "../src/adapters/codex_adapter.mjs";
 import { captureBaseline, collectChangesAfterRun, revertSingleFileChange } from "../src/core/git_snapshot.mjs";
 import { previewRoutingMatrix, resolveRoutingDecision } from "../src/core/router.mjs";
 import { buildFallbackPolicy } from "../src/core/model_policy.mjs";
 import { createTarGz, extractTarGz } from "../src/core/tar_bundle.mjs";
 import { buildCandidateUrls, checkForUpdates, compareVersions, getCachedUpdateStatus, getInstallState, installUpdate, normalizeMirrorPrefix, readPackageVersion } from "../src/core/updater.mjs";
+import { buildPluginHealth } from "../src/server.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -79,14 +80,90 @@ function testCodexMcpApprovalEvents() {
     for (const hidden of [secret, privateArgument, privateResponse]) assert.ok(!JSON.stringify(event).includes(hidden));
   }
 
-  // 3. 轮次审批失败保留失败类型；普通异常保持原提示，顶层审批异常给出警告。
+  // 3. 即使同时带有上游认证错误，审批拦截仍优先，并保留原来的事件类型。
   for (const type of ["turn.failed", "error"]) {
-    const event = adapter.parseEvent({ type, error: { message: `MCP requires approval ${secret}` },
-      arguments: item.arguments, result: item.result });
+    const event = adapter.parseEvent({ type, error: { status: 401, message: `MCP requires approval ${secret}` },
+      arguments: item.arguments, result: item.result }, [secret]);
     assert.deepEqual(event, { type: type === "turn.failed" ? type : "warning", summary: fixedSummary });
-    assert.deepEqual(adapter.parseEvent({ type, error: { message: "timeout" } }), {
-      type, summary: type === "turn.failed" ? "Codex 轮次失败" : "Codex 报告执行异常",
-    });
+  }
+}
+
+/**
+ * 验证上游失败的分类、默认提示和双层脱敏，以及两种 Codex 失败事件的公开输出。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-09
+ */
+function testCodexFailureSummaries() {
+  const adapter = new CodexAdapter();
+  const responses = "网关不支持 Responses 协议（HTTP 404）：请在「执行器与设置」将该供应商接口协议改为 chat_completions 后重试";
+  const effort = "上游网关不支持当前思考强度（如 xhigh）：请在「执行器与设置」将默认思考强度调低为 high/medium 或留空";
+  const auth = "上游认证失败（HTTP 401/403）：请检查该供应商的 API Key 或账号登录态";
+  const rate = "触发上游限流或配额耗尽（HTTP 429）：请稍后重试或切换其他可用通道";
+  const model = "上游网关无法识别当前模型 ID：请在设置中核对模型名称是否与网关目录一致";
+
+  // 1. 覆盖结构化错误字段和包在消息中的状态码，两种失败事件应给出同样的分类提示。
+  const cases = [
+    [{ error: { message: "unexpected status 404 Not Found, url: https://test.invalid/v1/responses" } }, responses],
+    [{ message: "Cannot POST /v1/responses" }, responses],
+    [{ message: "/v1/responses endpoint is not supported" }, responses],
+    [{ status: 404 }, responses],
+    [{ error: { status: 400, message: "unsupported xhigh" } }, effort],
+    [{ message: "HTTP 400: unsupported reasoning_effort xhigh, url: https://test.invalid/v1/responses" }, effort],
+    [{ error: { status: "400 Bad Request", code: "reasoning.effort" } }, effort],
+    [{ error: { status: 401 } }, auth],
+    [{ message: "HTTP 403 Forbidden" }, auth],
+    [{ error: { code: "invalid_api_key" } }, auth],
+    [{ message: "Unauthorized" }, auth],
+    [{ status: "429" }, rate],
+    [{ message: "rate limit reached" }, rate],
+    [{ error: { code: "insufficient_quota" } }, rate],
+    [{ error: { code: "model_not_found" } }, model],
+    [{ message: "model demo does not exist" }, model],
+    [{ message: "invalid model" }, model],
+    [{ error: { status: 502, message: "timeout" } }, "上游网关连接异常或超时（HTTP 502）：请检查网关地址与网络连通性"],
+    [{ message: "HTTP 503" }, "上游网关连接异常或超时（HTTP 503）：请检查网关地址与网络连通性"],
+    [{ message: "timeout" }, "上游网关连接异常或超时（请求超时）：请检查网关地址与网络连通性"],
+    [{ error: { code: "ECONNREFUSED" } }, "上游网关连接异常或超时（连接被拒绝）：请检查网关地址与网络连通性"],
+    [{ message: "stream disconnected" }, "上游网关连接异常或超时（响应流断开）：请检查网关地址与网络连通性"],
+  ];
+  for (const [evt, summary] of cases) {
+    assert.equal(summarizeCodexFailure(evt), summary);
+    for (const type of ["turn.failed", "error"]) {
+      assert.deepEqual(adapter.parseEvent({ type, ...evt }), { type, summary });
+    }
+  }
+
+  // 2. 使用脱敏后的消息作为通用详情，并限制长度；空消息只显示原有文案。
+  const detail = "未识别错误".repeat(40);
+  const ignored = { arguments: { message: "HTTP 404" }, result: { error: { code: "invalid_api_key" } } };
+  for (const [type, prefix] of [["turn.failed", "Codex 轮次失败"], ["error", "Codex 报告执行异常"]]) {
+    const options = { isTurnFailed: type === "turn.failed" };
+    const evt = { type, error: { message: " \n " }, ...ignored };
+    for (const [message, summary] of [[detail, `${prefix}：${detail.slice(0, 160)}`], [" \n ", prefix]]) {
+      assert.equal(summarizeCodexFailure({ ...evt, message }, options), summary);
+      assert.deepEqual(adapter.parseEvent({ ...evt, message }), { type, summary });
+    }
+  }
+
+  // 3. 使用通用错误验证脱敏结果，防止固定分类提示掩盖泄露；同时覆盖已知凭据的 URL 编码形式。
+  const providerKey = "fixture provider/+key";
+  const bearerKeyPart = "fixture-key-part";
+  const secrets = providerSecrets({ providers: { magpie: { apiKey: bearerKeyPart }, custom: [{ apiKey: providerKey }] } });
+  const encodedKey = encodeURIComponent(providerKey);
+  const bearerTail = "bearer+/token==";
+  const bearerToken = `test.${bearerKeyPart}.${bearerTail}`;
+  const skKey = "sk-secret";
+  const privateUser = "fixture-user";
+  const privatePassword = "fixture%40pass";
+  const evt = { type: "turn.failed", message: "备用说明", error: {
+    message: `网关返回未知错误\n\t ${skKey} Bearer\r\n ${bearerToken} https://${privateUser}:${privatePassword}@test.invalid/ ${providerKey} ${encodedKey}`,
+  } };
+  const summary = "Codex 轮次失败：网关返回未知错误 •••• Bearer •••• https://test.invalid/ •••• ••••";
+  assert.equal(summarizeCodexFailure(evt, { isTurnFailed: true, secrets }), summary);
+  const event = adapter.parseEvent(evt, secrets);
+  assert.deepEqual(event, { type: "turn.failed", summary });
+  for (const hidden of [skKey, bearerToken, bearerKeyPart, bearerTail, privateUser, privatePassword, providerKey, encodedKey]) {
+    assert.ok(!JSON.stringify(event).includes(hidden), "公开失败事件不得包含凭据原文");
   }
 }
 
@@ -601,6 +678,7 @@ async function testCodexDiagnostics(tmpBase) {
 
 async function main() {
   testCodexMcpApprovalEvents();
+  testCodexFailureSummaries();
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "agent-deck-smoke-"));
   const tmpData = path.join(tmpBase, "data");
   const tmpRepo = path.join(tmpBase, "repo");
@@ -621,12 +699,16 @@ async function main() {
 
     // 2. 配置持久化与 API Key 严格脱敏
     const secretVal = "sk-test-super-secret-token-1234567890";
+    const magpieSecret = "magpie-test-health-key";
+    const accountEmail = "plugin-health@example.invalid";
+    const customGatewayUrl = "https://example.com/v1";
     saveConfig(tmpData, {
       ui: { locale: "en", sidebarWidth: 310 },
       routing: { quotaMode: "burst" },
       providers: {
+        magpie: { apiKey: magpieSecret },
         custom: [
-          { id: "my_gw", name: "My Gateway", baseUrl: "https://example.com/v1", apiKey: secretVal, wireApi: "chat_completions", models: ["demo-1"], isFree: true, enabled: true },
+          { id: "my_gw", name: "My Gateway", baseUrl: customGatewayUrl, apiKey: secretVal, wireApi: "chat_completions", models: ["demo-1"], isFree: true, enabled: true },
         ],
       },
     });
@@ -637,7 +719,7 @@ async function main() {
     assert.ok(!JSON.stringify(sanitized).includes(secretVal), "sanitizeConfigForClient 绝不可回显真实 API Key");
     assert.equal(sanitized.providers.custom[0].hasApiKey, true);
     // 掩码回传不应覆盖原真实密钥
-    saveConfig(tmpData, { providers: { custom: [{ ...sanitized.providers.custom[0], name: "My Gateway v2" }] } });
+    saveConfig(tmpData, { providers: { custom: [{ ...sanitized.providers.custom[0], name: accountEmail }] } });
     assert.equal(loadConfig(tmpData).providers.custom[0].apiKey, secretVal);
     console.log("[PASS 2/5] 配置持久化、掩码保护与密钥零泄露校验通过");
 
@@ -871,6 +953,41 @@ async function main() {
     assert.equal(tools.length, 19);
     assert.deepEqual(tools.find((tool) => tool.name === "ui_install_update")._meta?.ui?.visibility, ["app"]);
 
+    // 无参自检返回固定字段，保留既有工单列表，并验证所有配置标识和凭据均隔离。
+    assert.equal(tools.find((tool) => tool.name === "deck_status").annotations?.readOnlyHint, true);
+    const statusRes = await client.callTool({ name: "deck_status" });
+    assert.ok(!statusRes.isError);
+    const { tasks, pluginHealth } = JSON.parse(statusRes.content[0].text);
+    assert.deepEqual(tasks.map((task) => task.id), ["t_demo"]);
+    assert.deepEqual(pluginHealth, {
+      version: readPackageVersion(ROOT), mcpConnected: true, dispatchAvailable: true,
+      nodeVersion: process.versions.node, nodeSupported: true, rulesPresent: true, rulesMode: "auto",
+      dataDirReady: true, readyChannels: ["codex-plus", "magpie", "custom"], issueCode: "",
+    });
+    const statusJson = JSON.stringify(statusRes);
+    for (const privateValue of [secretVal, magpieSecret, accountEmail, customGatewayUrl, "my_gw"]) {
+      assert.ok(!statusJson.includes(privateValue), "插件自检仅可返回通道类别，不可返回配置或凭据");
+    }
+
+    // 用隔离目录覆盖规则缺失和手动按需，确认自检不会创建数据目录或数据库。
+    const appRoot = path.join(tmpBase, "health-plugin");
+    const dataDir = path.join(appRoot, "data");
+    const config = { providers: { codexPlus: { enabled: false }, magpie: { enabled: false }, custom: [{ enabled: false }] } };
+    const healthInput = { appRoot, dataDir, config };
+    const missingRules = buildPluginHealth(healthInput);
+    assert.equal(missingRules.rulesPresent, false);
+    assert.equal(missingRules.rulesMode, "missing");
+    assert.equal(missingRules.issueCode, "rules_missing");
+    assert.equal(missingRules.dataDirReady, false);
+    fs.mkdirSync(path.join(appRoot, "rules"), { recursive: true });
+    fs.writeFileSync(path.join(appRoot, "rules", "AGENTS.md"), "# 手动按需模式\n", "utf8");
+    const manualRules = buildPluginHealth(healthInput);
+    assert.equal(manualRules.rulesPresent, true);
+    assert.equal(manualRules.rulesMode, "manual");
+    assert.equal(manualRules.issueCode, "no_provider_enabled");
+    assert.deepEqual(manualRules.readyChannels, []);
+    assert.equal(fs.existsSync(dataDir), false);
+
     const htmlRes = await client.readResource({ uri: "ui://agent-deck/app.html" });
     assert.equal(htmlRes.contents[0].mimeType, "text/html;profile=mcp-app");
     assert.ok(htmlRes.contents[0].text.includes("AgentDeck"));
@@ -879,6 +996,7 @@ async function main() {
     assert.ok(!openRes.isError);
     assert.ok(!JSON.stringify(openRes).includes(secretVal), "deck_open 绝不可泄露自定义网关明文 API Key");
     assert.ok(!JSON.stringify(openRes).includes("baseline"), "deck_open 绝不可包含 baseline");
+    assert.deepEqual(openRes.structuredContent.pluginHealth, pluginHealth);
     assert.equal(openRes.structuredContent.updateInstall.phase, "idle");
     assert.deepEqual(openRes.structuredContent.routingPreview.map((row) => row.key), ["standard", "complex", "mechanical"]);
     const thresholdRes = await client.callTool({ name: "ui_save_config", arguments: {

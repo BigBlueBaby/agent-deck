@@ -3,12 +3,12 @@
  * 强制验证：
  * 1. 1440px 全屏 / 1024px 中屏 / 440px 侧边栏三档视口下，所有容器严格 scrollWidth <= clientWidth（零意外横向滚动条！）；
  * 2. 顶层三视图彻底解耦：进入「策略与用量」和「执行器与设置」后，绝不显示无关的左侧工单栏；
- * 3. 工单台左侧栏支持鼠标拖拽调宽并触发 ui_save_config 持久化、支持一键折叠/展开；
+ * 3. 工单台左侧栏支持鼠标拖拽调宽并触发 ui_save_config 持久化、支持一键折叠/展开，筛选为空时提示全部总数并可一键切回全部；
  * 4. 时间轴最新置顶、连续检索/读文件自动折叠微组、下拉阅读新动态插入顶部绝不跳顶；
  * 5. 执行脉络筛选与复制、账本跳转、设置悬停、Diff 展开和中英切换零 JS 异常；
  * 6. 自动输出深色与浅色多视口真实截图至 test-screenshots/ 供逐图审验。
  *
- * @author AgentDeck Contributors
+ * @author BigBlueBaby & AgentDeck Contributors
  * @since 2026-11-27
  */
 import assert from "node:assert/strict";
@@ -99,6 +99,10 @@ function buildMockData() {
 
   const snapshot = {
     appVersion: "2.2.0",
+    pluginHealth: {
+      version: "2.2.0", mcpConnected: true, dispatchAvailable: true, nodeVersion: "22.5.0", nodeSupported: true,
+      rulesPresent: true, rulesMode: "auto", dataDirReady: true, readyChannels: ["codex-plus", "magpie", "custom"], issueCode: "",
+    },
     generatedAt: now,
     selectedTaskId: task1.id,
     tasks: [task1, task2],
@@ -192,6 +196,7 @@ function buildMockData() {
   };
 
   const environmentStatus = {
+    plugin: { ...snapshot.pluginHealth },
     codex: { available: true, executablePath: "C:/npm/codex.js", codexHome: "C:/Users/demo/.codex", version: "0.171.0", models: [{ slug: "gpt-6.2-sol" }, { slug: "gpt-6.2-astra" }],
       diagnostics: { officialEnabled: true, codexHomeSource: "config", authStatus: "missing", quotaSource: "none", planType: null,
         liveStatus: "no_auth", readyForOfficialAccount: false, issueCode: "auth_missing" } },
@@ -529,7 +534,7 @@ async function main() {
     const assertNoHorizontalOverflow = async (label) => {
       const overflows = await evalFrame(`
         const bad = [];
-        const candidates = [doc.documentElement, doc.body, ...doc.querySelectorAll("aside, .task-sidebar, .task-list, nav, .rail, header, .view-header, .shell, .workspace, .task-detail, .global-view, .view-scroll, .global-grid, .panel, .setting-row, .presets, .quota-rings, .responsive-table, .timeline-toolbar, .timeline-stream, .timeline-card, .timeline-card .markdown, .update-channel-form, .update-dialog[open], .update-dialog[open] .update-dialog-foot")];
+        const candidates = [doc.documentElement, doc.body, ...doc.querySelectorAll("aside, .task-sidebar, .task-list, nav, .rail, header, .view-header, .shell, .workspace, .task-detail, .global-view, .view-scroll, .global-grid, .panel, [data-plugin-health], [data-plugin-health] + .facts, [data-plugin-issue], .setting-row, .presets, .quota-rings, .responsive-table, .timeline-toolbar, .timeline-stream, .timeline-card, .timeline-card .markdown, .update-channel-form, .update-dialog[open], .update-dialog[open] .update-dialog-foot")];
         for (const el of candidates) {
           const st = getComputedStyle(el);
           if (st.display === "none" || el.clientWidth === 0) continue;
@@ -701,6 +706,43 @@ async function main() {
       doc.querySelector('[data-action="timeline-filter"][data-id="all"]').click();
     `);
 
+    // 3c. 侧栏筛选为空时必须说明「全部共 N 条」并提供一键切回全部，恢复后清空搜索词。
+    await evalFrame(`doc.querySelector('[data-action="task-filter"][data-id="active"]').click();`);
+    await sleep(200);
+    const activeEmpty = await evalFrame(`
+      const list = doc.querySelector('.task-list');
+      const reset = list.querySelector('[data-action="reset-task-filter"]');
+      return { rows: list.querySelectorAll('.task-row').length,
+        text: list.querySelector('.empty strong')?.textContent || '',
+        label: reset?.textContent || '', total: doc.querySelector('.sidebar-head .count')?.textContent };
+    `);
+    assert.equal(activeEmpty.rows, 0, "「活跃」筛选下没有对应工单时应显示空态");
+    assert.equal(activeEmpty.text, "当前筛选下暂无工单（全部共 2 条）", "空态应说明当前筛选与全部工单总数");
+    assert.equal(activeEmpty.label, "查看全部工单", "空态应提供一键切回全部的按钮");
+    assert.equal(activeEmpty.total, "2", "侧栏计数保持全部工单总数");
+    await assertNoHorizontalOverflow("1440px-tasks-empty-filter");
+    // 再叠加不匹配的搜索词，确认空态与按钮依旧可用。
+    await evalFrame(`
+      const input = doc.querySelector('[data-search="tasks"]');
+      input.value = 'no-such-task-keyword';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    `);
+    await sleep(200);
+    assert.ok(await evalFrame(`return Boolean(doc.querySelector('.task-list [data-action="reset-task-filter"]'));`),
+      "搜索词过滤光列表时同样提供一键切回全部");
+    await clickFrame('.task-list [data-action="reset-task-filter"]');
+    await sleep(200);
+    const afterReset = await evalFrame(`
+      return { rows: doc.querySelectorAll('.task-list .task-row').length,
+        search: doc.querySelector('[data-search="tasks"]').value,
+        pressed: doc.querySelector('[data-action="task-filter"][data-id="all"]').getAttribute('aria-pressed'),
+        reset: doc.querySelectorAll('.task-list [data-action="reset-task-filter"]').length };
+    `);
+    assert.equal(afterReset.rows, 2, "点击后应恢复展示全部工单");
+    assert.equal(afterReset.search, "", "点击后应清空搜索词");
+    assert.equal(afterReset.pressed, "true", "点击后应回到「全部」筛选");
+    assert.equal(afterReset.reset, 0, "恢复全部后空态按钮应消失");
+
     // 4. 切到「策略与用量」全局页：强制断言绝不渲染左侧工单栏、触发实时刷新、默认展示剩余额度且可切换已用！
     await evalFrame(`doc.querySelector('[data-action="view"][data-id="routing"]').click();`);
     await sleep(300);
@@ -845,11 +887,20 @@ async function main() {
       const aside = doc.querySelector("aside.task-sidebar");
       const visible = aside && getComputedStyle(aside).display !== "none" && aside.getBoundingClientRect().width > 0;
       const scanBtn = doc.querySelector('[data-action="scan"]');
+      const plugin = doc.querySelector('.runtimes-card > [data-plugin-health]');
+      const facts = plugin?.nextElementSibling;
+      const health = plugin && { title: plugin.querySelector('h3').innerText, badge: plugin.querySelector('.badge').innerText,
+        facts: [...facts.querySelectorAll('dd')].map(row => row.innerText), beforeCodex: facts.nextElementSibling?.querySelector('h3')?.innerText };
       if (scanBtn) scanBtn.click();
-      return { sidebarVisible: Boolean(visible), hasScanBtn: Boolean(scanBtn) };
+      return { sidebarVisible: Boolean(visible), hasScanBtn: Boolean(scanBtn), health };
     `);
     assert.equal(setupCheck.sidebarVisible, false, "「执行器与设置」全局页绝不应显示无关的左侧工单栏！");
     assert.ok(setupCheck.hasScanBtn, "缺少一键扫描本机环境按钮 [data-action=scan]");
+    assert.deepEqual(setupCheck.health, {
+      title: "插件与 MCP（AgentDeck）", badge: "可用", beforeCodex: "Codex CLI",
+      facts: ["已连接（v2.2.0 · deck_dispatch 可用）", "Node v22.5.0 · 协同规则已就绪（自动派单）",
+        "Codex 官方账号 · Magpie 本地网关 · OpenAI 兼容供应商"],
+    }, "无需扫描，插件自检应位于运行时卡片内的 Codex CLI 上方");
     await sleep(400);
     const setupText = await evalFrame(`return doc.body.innerText;`);
     assert.ok(setupText.includes("workbuddy") || setupText.includes("DeepSeek"), "扫描后应展示 Magpie 分组模型");
@@ -1010,6 +1061,13 @@ async function main() {
     await sleep(300);
     const enTitle = await evalFrame(`return doc.querySelector("h1")?.textContent || "";`);
     assert.ok(enTitle.includes("Agents & Setup"), `切换到英文后标题应为 Agents & Setup，实际=${enTitle}`);
+    const enHealth = await evalFrame(`
+      const plugin = doc.querySelector('[data-plugin-health]');
+      return plugin.innerText + ' ' + plugin.nextElementSibling.innerText;
+    `);
+    assert.match(enHealth, /Plugin & MCP \(AgentDeck\)/);
+    assert.match(enHealth, /Rules ready \(automatic dispatch\)/);
+    assert.match(enHealth, /Official Codex account · Magpie gateway · OpenAI-compatible providers/);
     await evalFrame(`
       doc.querySelector('[data-action="view"][data-id="tasks"]').click();
       doc.querySelector('[data-action="tab"][data-id="conversation"]').click();
@@ -1034,6 +1092,40 @@ async function main() {
     await assertNoHorizontalOverflow("440px-tasks");
     await shot("440-tasks-light.png");
 
+    // 窄屏下逐一回放异常快照；保留旧扫描结果，验证新快照优先生效并能恢复。
+    await evalFrame(`doc.querySelector('[data-action="view"][data-id="setup"]').click();`);
+    const healthyPlugin = await evalFrame(`return window.__HOST__.snapshot.pluginHealth;`);
+    for (const { patch, rules, advice, channels } of [
+      { patch: { issueCode: "node_unsupported", nodeVersion: "22.4.0", nodeSupported: false },
+        rules: "Node v22.4.0", advice: "请升级插件使用的 Node.js 到 22.5.0" },
+      { patch: { issueCode: "rules_missing", rulesPresent: false, rulesMode: "missing" },
+        rules: "规则文件缺失", advice: "请恢复插件目录中的 rules/AGENTS.md" },
+      { patch: { issueCode: "no_provider_enabled", rulesMode: "manual", readyChannels: [] },
+        rules: "手动按需", advice: "请在本页启用", channels: "未启用任何通道" },
+    ]) {
+      await evalFrame(`
+        window.__HOST__.snapshot.pluginHealth = ${JSON.stringify({ ...healthyPlugin, ...patch })};
+        window.__PUSH_SNAPSHOT__();
+      `);
+      await sleep(250);
+      const issue = await evalFrame(`
+        const heading = doc.querySelector('[data-plugin-health]');
+        const facts = heading.nextElementSibling;
+        return { badge: heading.querySelector('.badge').innerText, advice: doc.querySelector('[data-plugin-issue]')?.innerText,
+          rules: facts.querySelectorAll('dd')[1].innerText, channels: facts.querySelectorAll('dd')[2].innerText };
+      `);
+      assert.equal(issue.badge, "需排查");
+      assert.ok(issue.rules.includes(rules));
+      assert.ok(issue.advice?.includes(advice));
+      if (channels) assert.equal(issue.channels, channels);
+      await assertNoHorizontalOverflow(`440px-setup-${patch.issueCode}`);
+    }
+    await evalFrame(`
+      window.__HOST__.snapshot.pluginHealth = ${JSON.stringify(healthyPlugin)};
+      window.__PUSH_SNAPSHOT__();
+      doc.querySelector('[data-action="view"][data-id="tasks"]').click();
+    `);
+
     // 8. 1024px 中屏零横滚校验
     await setViewport(1024, 760);
     await assertNoHorizontalOverflow("1024px-tasks");
@@ -1050,6 +1142,12 @@ async function main() {
           `);
           await sleep(250);
           await assertNoHorizontalOverflow(`${viewport}px-${theme}-${view}`);
+          if (view === "setup") {
+            assert.ok(await evalFrame(`
+              return doc.querySelector('.runtimes-card > [data-plugin-health] .success-badge')?.innerText === '可用'
+                && !doc.querySelector('[data-plugin-issue]');
+            `), "各视口和主题均应显示恢复后的插件自检");
+          }
           if (view === "routing") {
             await evalFrame(`doc.querySelector('[data-action="quota-mode"][data-id="balanced"]').click();`);
             await sleep(250);

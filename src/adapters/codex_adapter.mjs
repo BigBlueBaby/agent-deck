@@ -16,6 +16,8 @@ import { getLatestCodexQuota, normalizeUsage, readCodexThreadTelemetry } from ".
 
 const providerEnv = "AGENT_DECK_PROVIDER_TOKEN";
 const activeStatuses = new Set(["queued", "running"]);
+const defaultTurnFailure = "Codex 轮次失败";
+const defaultExecutionError = "Codex 报告执行异常";
 
 /** 从已配置通道获取实际凭据，Magpie 的公开默认标记不作为秘密。 */
 export function providerSecrets(config) {
@@ -39,6 +41,65 @@ export function redactProviderSecrets(value, secrets) {
     for (const form of forms) if (form) text = text.replaceAll(form, "••••");
   }
   return text;
+}
+
+/**
+ * 只从 Codex 错误事件的消息、错误码和状态提取排查提示，输出供时间轴和工单保存。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-09
+ */
+export function summarizeCodexFailure(evt, { isTurnFailed = false, secrets = [] } = {}) {
+  // 1. 先清除已知凭据，再遮盖错误文本中格式可识别的凭据。
+  const sanitize = (value) => (typeof value === "string" || typeof value === "number")
+    ? redactProviderSecrets(value, secrets)
+      .replace(/(\bhttps?:\/\/)[^\s/?#<>"\\]+@/gi, "$1")
+      .replace(/(\bBearer\s+["']?)[a-z\d._~+/%=•-]+/gi, "$1••••")
+      .replace(/\bsk-[a-z\d._~+/%=•-]+/gi, "••••")
+      .replace(/\s+/g, " ").trim()
+    : "";
+  const nestedMessage = sanitize(evt?.error?.message);
+  const topMessage = sanitize(evt?.message);
+  const code = sanitize(evt?.error?.code);
+  const errorStatus = sanitize(evt?.error?.status);
+  const topStatus = sanitize(evt?.status);
+  const diagnostic = [nestedMessage, topMessage, code, errorStatus, topStatus].join(" ");
+
+  // 2. 优先使用结构化状态；Codex 也可能把 HTTP 状态嵌在消息中。
+  const status = [errorStatus, topStatus, code]
+    .map((value) => value.match(/^(?:HTTP\s+)?([45]\d{2})\b/i)?.[1]).find(Boolean)
+    ?? diagnostic.match(/\b(?:HTTP(?:\/\d+(?:\.\d+)?)?(?:\s+(?:status(?:\s+code)?|error))?|status(?:\s+code)?)["']?\s*[:=]?\s*([45]\d{2})\b/i)?.[1]
+    ?? diagnostic.match(/\b([45]\d{2})\s+(?:bad request|unauthorized|forbidden|not found|too many requests|internal server error|bad gateway|service unavailable|gateway timeout)\b/i)?.[1];
+
+  if (status === "400" && /\b(?:reasoning_effort|reasoning\.effort|xhigh)\b/i.test(diagnostic)) {
+    return "上游网关不支持当前思考强度（如 xhigh）：请在「执行器与设置」将默认思考强度调低为 high/medium 或留空";
+  }
+  // Codex 也会在其他错误末尾附上请求地址，需有证据指向路由不受支持。
+  const unsupportedResponses = /\/responses\b['"]?(?:\s+(?:endpoint|route|path))?\s*(?:is\s+)?(?:unsupported|not (?:supported|found|implemented)|does not exist)/i.test(diagnostic)
+    || /\b(?:cannot (?:GET|POST)|(?:unsupported|unknown) (?:endpoint|route|path)|does not support)[:\s]+(?:\/[\w.-]+)*\/responses\b/i.test(diagnostic);
+  if (status === "404" || unsupportedResponses) {
+    return "网关不支持 Responses 协议（HTTP 404）：请在「执行器与设置」将该供应商接口协议改为 chat_completions 后重试";
+  }
+  if (["401", "403"].includes(status) || /\b(?:invalid_api_key|unauthorized)\b/i.test(diagnostic)) {
+    return "上游认证失败（HTTP 401/403）：请检查该供应商的 API Key 或账号登录态";
+  }
+  if (status === "429" || /\brate[\s_-]+limit(?:ed|ing|_exceeded)?\b|(?:^|[\W_])quota(?:[\W_]|$)/i.test(diagnostic)) {
+    return "触发上游限流或配额耗尽（HTTP 429）：请稍后重试或切换其他可用通道";
+  }
+  if (/\b(?:model_not_found|does not exist|invalid model)\b/i.test(diagnostic)) {
+    return "上游网关无法识别当前模型 ID：请在设置中核对模型名称是否与网关目录一致";
+  }
+  const connectionReason = /^5\d{2}$/.test(status) ? `HTTP ${status}`
+    : /\bECONNREFUSED\b|connection refused/i.test(diagnostic) ? "连接被拒绝"
+      : /\bETIMEDOUT\b|timeout|timed out/i.test(diagnostic) ? "请求超时"
+        : /stream disconnected/i.test(diagnostic) ? "响应流断开" : "";
+  if (connectionReason) {
+    return `上游网关连接异常或超时（${connectionReason}）：请检查网关地址与网络连通性`;
+  }
+
+  // 3. 未命中的错误最多展示 160 字，空消息沿用原有提示。
+  const fallback = isTurnFailed ? defaultTurnFailure : defaultExecutionError;
+  const detail = (nestedMessage || topMessage).slice(0, 160).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+  return detail ? `${fallback}：${detail}` : fallback;
 }
 
 /** 生成兼容 Codex 模型目录格式的单选项配置，避免任意网关模型回退到官方模型。 */
@@ -147,7 +208,7 @@ export class CodexAdapter extends BaseAdapter {
   }
 
   /** 将 Codex JSONL 转成公开事件；命令、工具输出、参数和推理明细不进入时间轴。 */
-  parseEvent(evt) {
+  parseEvent(evt, secrets = []) {
     /**
      * 仅检查诊断字段中的审批拦截特征，返回固定提示，不公开原始诊断或工具内容。
      * @author BigBlueBaby & AgentDeck Contributors
@@ -166,7 +227,7 @@ export class CodexAdapter extends BaseAdapter {
     if (evt?.type === "turn.completed") return { type: evt.type, usage: normalizeUsage(evt.usage), summary: "当前轮次执行结束" };
     if (evt?.type === "turn.failed" || evt?.type === "error") {
       if (approvalBlocked(evt)) return { type: evt.type === "turn.failed" ? evt.type : "warning", summary: approvalSummary };
-      return { type: evt.type, summary: evt.type === "turn.failed" ? "Codex 轮次失败" : "Codex 报告执行异常" };
+      return { type: evt.type, summary: summarizeCodexFailure(evt, { isTurnFailed: evt.type === "turn.failed", secrets }) };
     }
     if (!["item.started", "item.updated", "item.completed"].includes(evt?.type)) return null;
     const item = evt.item;
@@ -240,6 +301,8 @@ export class CodexAdapter extends BaseAdapter {
           "-c", `model_catalog_json=${tomlString(catalog.catalogPath)}`);
       }
       if (callbacks.signal?.aborted) return { code: null, signal: "cancelled", turnFailed: false };
+      const secrets = [provider.apiKey, bridge?.token, ...providerSecrets(config)]
+        .filter((key) => typeof key === "string" && key).sort((a, b) => b.length - a.length);
       if (isResume) {
         if (!/^[\da-z][\da-z_-]{0,159}$/i.test(task.codexThreadId)) throw new Error("Codex 会话 ID 格式无效");
         args.push("resume", task.codexThreadId);
@@ -258,6 +321,7 @@ export class CodexAdapter extends BaseAdapter {
       child.stderr.resume(); // 原始诊断可能包含请求头或用户内容。
       const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
       let turnFailed = false;
+      let failureSummary = "";
       try {
         if (child.pid) callbacks.onSpawn?.(child.pid);
         child.stdin.end(prompt, "utf8");
@@ -269,12 +333,17 @@ export class CodexAdapter extends BaseAdapter {
           } catch {
             continue;
           }
-          const event = this.parseEvent(evt);
+          const event = this.parseEvent(evt, secrets);
           if (!event) continue;
           if (event.type === "turn.failed") turnFailed = true;
+          // 无细节的失败事件不会覆盖前一条可用于排查的摘要。
+          if ((event.type === "turn.failed" || event.type === "error") &&
+            event.summary !== defaultTurnFailure && event.summary !== defaultExecutionError) {
+            failureSummary = event.summary;
+          }
           callbacks.onEvent?.(event);
         }
-        return { ...await done, turnFailed };
+        return { ...await done, turnFailed, failureSummary };
       } catch (error) {
         cancel();
         await done;
@@ -590,10 +659,11 @@ export class DeckRunner {
       liveSyncTimer = null;
     }
     if (!failure && !signal.aborted && (outcome?.code !== 0 || outcome?.turnFailed || !turnsCount)) {
-      failure = outcome?.processError ? `Codex 启动失败（${outcome.processError}）`
+      const failureSummary = outcome?.turnFailed || outcome?.code !== 0 ? clean(outcome?.failureSummary) : "";
+      failure = failureSummary || (outcome?.processError ? `Codex 启动失败（${outcome.processError}）`
         : outcome?.turnFailed ? "Codex 报告轮次失败"
           : outcome?.code === 0 ? "Codex 退出前未报告轮次完成"
-            : `Codex 提前退出（${outcome?.code ?? outcome?.signal ?? "未知状态"}）`;
+            : `Codex 提前退出（${outcome?.code ?? outcome?.signal ?? "未知状态"}）`);
     }
     const changes = collectRoundChanges(false);
     const hashes = Object.fromEntries(changes.map((change) => [change.filePath, workspaceFingerprint(task.repoPath, change.filePath)]));

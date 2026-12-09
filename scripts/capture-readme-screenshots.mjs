@@ -156,6 +156,11 @@ function buildDemo(locale, scene, version, release) {
   const snapshot = {
     // 更新弹框的左侧版本来自宿主已安装版本，其他画面直接使用 package.json 版本。
     appVersion: scene.update ? release.previousVersion : version,
+    pluginHealth: {
+      version, mcpConnected: true, dispatchAvailable: true, nodeVersion: "22.14.0", nodeSupported: true,
+      rulesPresent: true, rulesMode: "auto", dataDirReady: true,
+      readyChannels: ["codex-plus", "magpie", "custom"], issueCode: "",
+    },
     generatedAt: at(0), selectedTaskId: task.id, selectedTask: task,
     tasks: [task, ...words.otherTitles.map((title, index) => ({
       id: `review-${index + 1}`, title, status: "done", model: index ? magpieModel : task.model,

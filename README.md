@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.svg?v=2.5.0" width="92" height="92" alt="AgentDeck 图标" />
+<img src="assets/logo.svg?v=2.5.1" width="92" height="92" alt="AgentDeck 图标" />
 
 # AgentDeck
 
@@ -27,14 +27,15 @@
   <a href="#装好后怎么用">3 步上手</a> ·
   <a href="#整体架构">整体架构</a> ·
   <a href="CHANGELOG.md">更新日志</a> ·
+  <a href="https://github.com/BigBlueBaby/agent-deck/discussions">讨论区</a> ·
   <a href="https://github.com/BigBlueBaby/agent-deck/issues">反馈问题</a>
 </p>
 
 <br/>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tasks-dark.png?v=2.5.0" />
-  <img src="docs/screenshots/tasks-light.png?v=2.5.0" width="900" alt="AgentDeck 工单台主视图：实时执行动态、工单进度与双端用量检查器（亮/暗双主题自适应）" />
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tasks-dark.png?v=2.5.1" />
+  <img src="docs/screenshots/tasks-light.png?v=2.5.1" width="900" alt="AgentDeck 工单台主视图：实时执行动态、工单进度与双端用量检查器（亮/暗双主题自适应）" />
 </picture>
 
 </div>
@@ -74,7 +75,8 @@ AgentDeck 作为长在 Antigravity 里的原生轻量插件，帮你把它们串
 5. 若本机有 `agy` CLI，执行 `agy plugin validate ~/.gemini/config/plugins/agent-deck --strict` 校验，然后汇报安装路径与本机 `codex` CLI 检测结果。
 ```
 
-> **后续升级无需重装**：点插件左下角版本号 → 点 **「立即升级」** 即可在插件内一键完成下载（直连慢时自动切换免费加速镜像）、SHA-256 严格校验和无损覆盖安装。
+> **后续升级无需重装**：点插件左下角版本号 → 点 **「立即升级」** 即可在插件内一键完成下载（直连慢时自动切换免费加速镜像）、SHA-256 严格校验和无损覆盖安装。  
+> **注意**：首次安装请走上面的克隆 + `npm install` 流程，不要直接把 GitHub Release 中的 `.tar.gz`（给插件内增量升级用的、不含 `node_modules`）当作首次安装包解压。
 
 <details>
 <summary><strong>方式二：手动命令行安装（开发者 / 贡献者）</strong></summary>
@@ -98,7 +100,7 @@ npm run install:local
 执行器改文件过程中即可在「改动」页**实时查看文件清单与自动热刷新的 PR 风格红绿差异**，越界文件或疑似密钥会立刻标红告警；执行完成后，哪一个文件改得不合心意，直接点 **安全回滚** 瞬间只还原这一个文件，无需 `git reset`。
 
 <p align="center">
-  <img src="docs/screenshots/diff-light.png?v=2.5.0" width="900" alt="PR 风格红绿 Diff 与单文件一键安全回滚" />
+  <img src="docs/screenshots/diff-light.png?v=2.5.1" width="900" alt="PR 风格红绿 Diff 与单文件一键安全回滚" />
 </p>
 
 ### 2. 全新「执行脉络」垂直时间轴
@@ -106,7 +108,7 @@ npm run install:local
 彻底告别千篇一律的流水账聊天。系统自动识别每条汇报的角色与阶段（**Antigravity 派单 → 接单勘察 → 代码实现 → 自检核对 → 高亮交卷总结 → 主控返工**），同步标注紧凑时刻与耗时增量（如 `+2m`、`+5m`），支持按轮次/仅看交卷总结快速筛选与单条一键复制。
 
 <p align="center">
-  <img src="docs/screenshots/timeline-light.png?v=2.5.0" width="900" alt="执行脉络垂直时间轴：清晰划分阶段、耗时增量与高亮交卷总结" />
+  <img src="docs/screenshots/timeline-light.png?v=2.5.1" width="900" alt="执行脉络垂直时间轴：清晰划分阶段、耗时增量与高亮交卷总结" />
 </p>
 
 ### 3. 双环实时剩余额度 + 透明化 Parallax 选模与槽位锁定
@@ -114,7 +116,7 @@ npm run install:local
 切到 **策略与用量** 自动拉取 Codex 官方实时剩余额度（5 小时 / 7 天双环仪表，一键切换「剩余 / 已用」并精确标出重置时刻）。提供 **性能优先（Burst）**、**均衡省流（Balanced）**、**仅免费通道（Free-Only）** 三档策略：均衡模式下可直接自定义剩余额度降档阈值，右侧同步给出**派单前实时命中预览**（常规开发 / 复杂攻坚 L3 / 机械批处理）；下方 **Parallax 选模矩阵** 支持鼠标移入查看各槽位触发规则，并可直接在矩阵内按槽位锁定任意可用模型或恢复自动选型。底部历史消耗账本与工单明细同口径对齐，点任意轮次直达对应工单。
 
 <p align="center">
-  <img src="docs/screenshots/routing-light.png?v=2.5.0" width="900" alt="策略与用量：5 小时与 7 天双环实时剩余额度、三档调度模式与 Parallax 选模矩阵" />
+  <img src="docs/screenshots/routing-light.png?v=2.5.1" width="900" alt="策略与用量：5 小时与 7 天双环实时剩余额度、三档调度模式与 Parallax 选模矩阵" />
 </p>
 
 ### 4. 极简多渠道设置、Codex 账号只读诊断 + 插件内一键安全自更新
@@ -122,11 +124,11 @@ npm run install:local
 一键扫描本机 Codex CLI、Magpie 本地网关（按渠道自由勾选免费/付费模型）与 OpenRouter / DeepSeek / Ollama 等兼容网关；`Codex CLI` 卡片直接展示 **CODEX_HOME 来源、账号登录态与额度读取诊断**（全程纯只读，绝不回显凭据），异常时给出一句大白话排查建议。内建免限流版本检查，发现新版可在插件内直接一键升级——支持多镜像自动故障转移、SHA-256 严格校验与失败自动回滚。
 
 <p align="center">
-  <img src="docs/screenshots/setup-light.png?v=2.5.0" width="900" alt="执行器与设置中心：Codex CLI、Magpie 本地网关免费模型勾选与 OpenAI 兼容供应商" />
+  <img src="docs/screenshots/setup-light.png?v=2.5.1" width="900" alt="执行器与设置中心：Codex CLI、Magpie 本地网关免费模型勾选与 OpenAI 兼容供应商" />
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/update-modal.png?v=2.5.0" width="900" alt="内置版本检查与插件内一键安全自更新进度条" />
+  <img src="docs/screenshots/update-modal.png?v=2.5.1" width="900" alt="内置版本检查与插件内一键安全自更新进度条" />
 </p>
 
 ---
@@ -151,14 +153,23 @@ npm run install:local
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-zh-dark.svg?v=2.5.0" />
-    <img src="docs/assets/architecture-zh-light.svg?v=2.5.0" width="900" alt="AgentDeck 整体架构：Antigravity 主控端经 AgentDeck 本地 MCP 引擎与 BaseAdapter 路由到 Codex、Magpie 与任意 OpenAI 兼容网关，并通过零 Token app-only 通道驱动可视化工作台" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-zh-dark.svg?v=2.5.1" />
+    <img src="docs/assets/architecture-zh-light.svg?v=2.5.1" width="900" alt="AgentDeck 整体架构：Antigravity 主控端经 AgentDeck 本地 MCP 引擎与 BaseAdapter 路由到 Codex、Magpie 与任意 OpenAI 兼容网关，并通过零 Token app-only 通道驱动可视化工作台" />
   </picture>
 </p>
 
 ---
 
 ## 常见问题
+
+<details>
+<summary><strong>装完感觉“没生效”或不确定为什么没派单，怎么 30 秒只读自检？</strong></summary>
+
+1. 安装或升级后，先在 Antigravity 的 **Plugins → AgentDeck 右侧「⋮」先 Disable 再 Enable**（或重启 Antigravity），然后**新开一个对话**。
+2. 直接给 Antigravity 发一句 **`检查 AgentDeck 插件状态`**，它会执行纯只读自检（不改文件、不建工单），逐项核对插件目录、协同规则是否生效、MCP 与 `deck_dispatch` 是否连通、Node 版本及已启用通道；也可以直接打开面板 **执行器与设置** 查看顶部的 **插件与 MCP** 自检状态。
+3. 正常生效时，每次涉及代码的回复末尾都会附一行 `协同状态`，明确区分「已派单」「主控直接处理（如 ≤ 20 行微调）」「手动按需模式」或「MCP 不可用」。
+
+</details>
 
 <details>
 <summary><strong>没有 ChatGPT / Codex 付费订阅也能用吗？</strong></summary>
@@ -213,7 +224,7 @@ default_tools_approval_mode = "approve"
 ## 更新日志与 Star 历史
 
 - 完整双语更新日志：[**CHANGELOG.md**](CHANGELOG.md) · [**GitHub Releases**](https://github.com/BigBlueBaby/agent-deck/releases)
-- 社区交流与反馈：[**LINUX DO 开源讨论帖**](https://linux.do/t/topic/3257388) · [**GitHub Issues**](https://github.com/BigBlueBaby/agent-deck/issues)
+- 社区交流与反馈：[**GitHub Discussions**](https://github.com/BigBlueBaby/agent-deck/discussions) · [**LINUX DO 开源讨论帖**](https://linux.do/t/topic/3257388) · [**GitHub Issues**](https://github.com/BigBlueBaby/agent-deck/issues)
 - 如果 AgentDeck 帮你把订阅额度和免费池真正用起来了，欢迎点一颗 Star 见证它持续成长！
 
 <p align="center">

@@ -22,7 +22,7 @@ Trigger `deck_dispatch` whenever **ANY** of the following applies (do NOT wait f
 - **Deep debugging & profiling (`taskKind="debug"`, `sandbox="read-only"`)**:
   - Slow query/job profiling, cross-module root-cause tracing, or complex concurrency/stack-trace diagnosis.
 - **Batch or mechanical work (`taskKind="mechanical"`)**:
-  - Unit tests, docs/comments, codebase inventories, or standalone helper scripts (routes automatically to free/economy pools).
+  - Strictly for pure mechanical/batch tasks only: unit tests, docs/comments, codebase inventories, or standalone helper scripts (note: in Balanced mode `mechanical` prefers the free pool regardless of quota %; real feature/UI/behavior edits MUST use `taskKind="implement"`).
 
 ## 2. When Antigravity Handles Directly (Strict Exemption Scope)
 Handle directly without `deck_dispatch` **only** when the entire turn falls inside:
@@ -33,9 +33,20 @@ Handle directly without `deck_dispatch` **only** when the entire turn falls insi
 If a turn involves substantive code/SQL/script edits or deep multi-file auditing yet skips `deck_dispatch`, state the **concrete objective blocker** (e.g., MCP unavailable or tight interactive breakpoint stepping required) — never dismiss delegation with a generic excuse like "faster to handle directly".
 
 ## 3. Transparent 1-Line Collaboration Footer
-At the end of any **coding, review, debugging, or multi-file task reply**, append a single concise status line (matching the user's language) that clearly states the channel/provider and model so the user immediately knows whether AgentDeck ran and which account/channel was used:
-- English example: `> **AgentDeck**: Dispatched (`taskKind=implement` · `Official Codex · gpt-6.2-sol high` · `task_xxx`) — live progress opened in AgentDeck.` or `> **AgentDeck**: Direct (handled by Antigravity) — single-file trivial edit (≤ 20 lines).`
-- Chinese example: `> **协同状态**：已触发（`taskKind=implement` · `Codex 官方账号 · gpt-6.2-sol high` · `task_xxx`）｜已自动打开 AgentDeck 实时进度看板。` 或 `> **协同状态**：未触发（主控端直接完成）｜原因：单文件 ≤ 20 行微调 / 纯运维操作。`
+At the end of any **coding, review, debugging, refactoring, or workspace file task reply**, ALWAYS append a single concise status line (matching the user's language) that includes the actual `routingReason` returned by `deck_dispatch` so the user can immediately see **dispatched (and why that channel/model was picked)**, **normal direct handling**, **manual mode**, or **MCP/tool failure**:
+- Dispatched (always include `routingReason` from `deck_dispatch` in plain text):
+  - English: `> **AgentDeck**: Dispatched (`taskKind=implement` · `Official Codex · gpt-6.2-sol high` · `Reason: Default Balanced selection · Primary` · `task_xxx`) — live progress opened in AgentDeck.`
+  - Chinese: `> **协同状态**：已触发（`taskKind=implement` · `Codex 官方账号 · gpt-6.2-sol high` · `依据：均衡模式默认选型 · 主力档` · `task_xxx`）｜已自动打开 AgentDeck 实时进度看板。`
+- Not dispatched (state the exact category & reason):
+  - Normal direct handling: `> **协同状态**：未触发（主控直接处理）｜原因：单文件 ≤ 20 行微调 / 纯问答或运维操作。` (EN: `> **AgentDeck**: Direct (handled by Antigravity) — single-file trivial edit (≤ 20 lines) / pure Q&A or ops.`)
+  - Manual-only preference: `> **协同状态**：未触发（当前为手动按需模式）｜如需派单请直接说明“用 AgentDeck”。` (EN: `> **AgentDeck**: Not dispatched (manual-only mode) — mention "AgentDeck" when you want to delegate.`)
+  - MCP / tool failure: `> **协同状态**：未触发（AgentDeck MCP 不可用或调用失败）｜原因：<具体错误或缺失工具>。` (EN: `> **AgentDeck**: Unavailable (MCP/tool error) — <concrete error>.`)
 
 ## 4. Non-Blocking Fallback
 If AgentDeck MCP is unavailable or fails after one status re-check, fall back immediately to Antigravity or a built-in subagent so user work is never blocked. See the `agent-orchestration` skill for detailed dispatch, hybrid-split, and acceptance procedures.
+
+## 5. Zero-Side-Effect Self-Check
+When the user asks to check whether AgentDeck is active (e.g., "检查 AgentDeck 插件状态" / "check AgentDeck plugin status"):
+- **NEVER call `deck_dispatch` or modify any file.**
+- Call `deck_status()` with no arguments to inspect `pluginHealth` (or report if `deck_status` / `agent-deck_deck` MCP is missing).
+- Reply with a concise 4-item pass/fail checklist covering: **Plugin & Rules loaded** (auto vs manual mode), **MCP & `deck_dispatch` available**, **Node (>= 22.5) & SQLite ready**, and **Active channels**, plus 1 concrete next fix if anything failed.

@@ -939,6 +939,12 @@ const actions = {
     }
   },
   "task-filter": (id) => { ui.taskFilter = id; render(); },
+  // 侧栏筛选为空时的一键恢复：清空搜索词并回到「全部」，让用户立刻看到全部工单。
+  "reset-task-filter": () => {
+    ui.search.tasks = "";
+    ui.taskFilter = "all";
+    render();
+  },
   "file-filter": (id) => { ui.fileFilter = id; render(); },
   "timeline-filter": (id) => {
     if (id === ui.timelineFilter) return;

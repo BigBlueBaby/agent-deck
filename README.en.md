@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.svg?v=2.5.0" width="92" height="92" alt="AgentDeck Logo" />
+<img src="assets/logo.svg?v=2.5.1" width="92" height="92" alt="AgentDeck Logo" />
 
 # AgentDeck
 
@@ -27,14 +27,15 @@ Follow every milestone on a structured timeline, review PR-style diffs with 1-cl
   <a href="#how-it-works-in-daily-chat">3-Step Usage</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/BigBlueBaby/agent-deck/discussions">Discussions</a> ·
   <a href="https://github.com/BigBlueBaby/agent-deck/issues">Issues</a>
 </p>
 
 <br/>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/tasks-dark.png?v=2.5.0" />
-  <img src="docs/screenshots/en/tasks-light.png?v=2.5.0" width="900" alt="AgentDeck Tasks Workbench: live activity stream, progress tracker, and dual-agent telemetry (Light & Dark adaptive)" />
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/tasks-dark.png?v=2.5.1" />
+  <img src="docs/screenshots/en/tasks-light.png?v=2.5.1" width="900" alt="AgentDeck Tasks Workbench: live activity stream, progress tracker, and dual-agent telemetry (Light & Dark adaptive)" />
 </picture>
 
 </div>
@@ -72,7 +73,8 @@ Please install the AgentDeck plugin from https://github.com/BigBlueBaby/agent-de
 5. If `agy` CLI is available, run `agy plugin validate ~/.gemini/config/plugins/agent-deck --strict` and report the install path and detected `codex` CLI status.
 ```
 
-> **Effortless future upgrades**: Click the version badge in the bottom-left corner and hit **Upgrade Now** — automatic fast mirror fallback, strict SHA-256 verification, and zero data loss.
+> **Effortless future upgrades**: Click the version badge in the bottom-left corner and hit **Upgrade Now** — automatic fast mirror fallback, strict SHA-256 verification, and zero data loss.  
+> **Note**: For first-time installation, always use the clone + `npm install` flow above rather than extracting the GitHub Release `.tar.gz` archive (which omits `node_modules` for lightweight in-plugin upgrades).
 
 <details>
 <summary><strong>Option B · Manual CLI Install (Developers / Contributors)</strong></summary>
@@ -96,7 +98,7 @@ npm run install:local
 Watch modified files and **live hot-refreshing color-coded diffs while a worker is still running**, complete with path allowlist and secret-leak warnings. Once the round finishes, click **Revert file** on any individual file to restore its pre-run snapshot instantly without touching the rest of your working tree.
 
 <p align="center">
-  <img src="docs/screenshots/en/diff-light.png?v=2.5.0" width="900" alt="PR-style diff viewer with 1-click single-file safe rollback" />
+  <img src="docs/screenshots/en/diff-light.png?v=2.5.1" width="900" alt="PR-style diff viewer with 1-click single-file safe rollback" />
 </p>
 
 ### 2. Structured Execution Timeline
@@ -104,7 +106,7 @@ Watch modified files and **live hot-refreshing color-coded diffs while a worker 
 Track every worker step on a clean vertical timeline instead of noisy chat bubbles. AgentDeck automatically identifies **Dispatch, Inspection, Implementation, Self-Check, highlighted Round Summary, and Follow-up** stages with elapsed offsets (`+2m`, `+5m`), quick filters, and 1-click copy.
 
 <p align="center">
-  <img src="docs/screenshots/en/timeline-light.png?v=2.5.0" width="900" alt="Structured Execution Timeline showing milestone stages, elapsed offsets, and highlighted summaries" />
+  <img src="docs/screenshots/en/timeline-light.png?v=2.5.1" width="900" alt="Structured Execution Timeline showing milestone stages, elapsed offsets, and highlighted summaries" />
 </p>
 
 ### 3. Live Dual-Ring Quotas, Transparent Routing Preview & Per-Slot Pinning
@@ -112,7 +114,7 @@ Track every worker step on a clean vertical timeline instead of noisy chat bubbl
 Opening **Routing & Quotas** refreshes your live Codex 5h & 7d remaining quotas (dual SVG rings with a 1-click **Remaining / Used** toggle and exact reset clocks). Switch between **Burst**, **Balanced** (with inline configurable remaining-quota downgrade thresholds), and **Free-Only** while seeing a live **Next-Task Routing Preview** (Standard, Complex L3, Routine) before you dispatch. Hover any mode or slot in the **Parallax Model Matrix** for plain-language rules, or pin individual slots to a specific model & effort while keeping automatic fallback intact.
 
 <p align="center">
-  <img src="docs/screenshots/en/routing-light.png?v=2.5.0" width="900" alt="Routing & Quotas: dual SVG remaining quota rings, 3 routing modes, and Parallax matrix" />
+  <img src="docs/screenshots/en/routing-light.png?v=2.5.1" width="900" alt="Routing & Quotas: dual SVG remaining quota rings, 3 routing modes, and Parallax matrix" />
 </p>
 
 ### 4. Multi-Provider Setup, Read-Only Codex Diagnostics & 1-Click Self-Upgrade
@@ -120,11 +122,11 @@ Opening **Routing & Quotas** refreshes your live Codex 5h & 7d remaining quotas 
 Scan local Codex CLI, Magpie gateways (pick free/paid models per provider), and any OpenAI-compatible endpoint in one click. The **Codex CLI** card displays read-only **CODEX_HOME source, account sign-in status, and quota reading diagnostics** (zero token/key exposure) with a clear troubleshooting hint whenever something is misconfigured. Rate-limit-free update checks let you upgrade right inside the plugin with automatic mirror failover, strict SHA-256 verification, and automatic rollback on write failure.
 
 <p align="center">
-  <img src="docs/screenshots/en/setup-light.png?v=2.5.0" width="900" alt="Agents & Setup: Codex CLI, Magpie local gateway model picker, and OpenAI-compatible providers" />
+  <img src="docs/screenshots/en/setup-light.png?v=2.5.1" width="900" alt="Agents & Setup: Codex CLI, Magpie local gateway model picker, and OpenAI-compatible providers" />
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/en/update-modal.png?v=2.5.0" width="900" alt="Built-in update checker and 1-click in-plugin self-upgrade progress bar" />
+  <img src="docs/screenshots/en/update-modal.png?v=2.5.1" width="900" alt="Built-in update checker and 1-click in-plugin self-upgrade progress bar" />
 </p>
 
 ---
@@ -149,14 +151,23 @@ Cleanly decoupled into **`Adapter` + `Provider` + `Guardrail`** layers. Adding a
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-en-dark.svg?v=2.5.0" />
-    <img src="docs/assets/architecture-en-light.svg?v=2.5.0" width="900" alt="AgentDeck Architecture: Antigravity orchestrates through AgentDeck local MCP server and BaseAdapter to Codex, Magpie, and OpenAI-compatible gateways while driving the zero-token MCP App UI" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-en-dark.svg?v=2.5.1" />
+    <img src="docs/assets/architecture-en-light.svg?v=2.5.1" width="900" alt="AgentDeck Architecture: Antigravity orchestrates through AgentDeck local MCP server and BaseAdapter to Codex, Magpie, and OpenAI-compatible gateways while driving the zero-token MCP App UI" />
   </picture>
 </p>
 
 ---
 
 ## FAQ
+
+<details>
+<summary><strong>How do I verify whether AgentDeck is active in 30 seconds (read-only)?</strong></summary>
+
+1. After installing or upgrading, open **Plugins → AgentDeck "⋮" → Disable → Enable** (or restart Antigravity) and start a **new chat**.
+2. Ask Antigravity **`Check AgentDeck plugin status`** — it runs a strictly read-only check (no file edits, no work orders) covering plugin rules, MCP & `deck_dispatch`, Node (`>= 22.5`), SQLite, and enabled channels. You can also view the compact **Plugin & MCP** status right at the top of **Agents & Setup**.
+3. When active, coding/review replies end with a 1-line status footer distinguishing **Dispatched**, **Direct (handled by Antigravity)**, **Manual-only mode**, and **MCP unavailable**.
+
+</details>
 
 <details>
 <summary><strong>Can I use AgentDeck without a paid ChatGPT / Codex subscription?</strong></summary>
@@ -211,7 +222,7 @@ default_tools_approval_mode = "approve"
 ## Changelog & Star History
 
 - Full bilingual release history: [**CHANGELOG.md**](CHANGELOG.md) · [**GitHub Releases**](https://github.com/BigBlueBaby/agent-deck/releases)
-- Community & feedback: [**LINUX DO Thread**](https://linux.do/t/topic/3257388) · [**GitHub Issues**](https://github.com/BigBlueBaby/agent-deck/issues)
+- Community & feedback: [**GitHub Discussions**](https://github.com/BigBlueBaby/agent-deck/discussions) · [**LINUX DO Thread**](https://linux.do/t/topic/3257388) · [**GitHub Issues**](https://github.com/BigBlueBaby/agent-deck/issues)
 - If AgentDeck helps you get more out of your subscriptions and agent workflow, a Star means a lot!
 
 <p align="center">

@@ -44,6 +44,17 @@ function tasksWithSelection({ tasks = [], selectedTask }) {
   return selectedTask && !tasks.some(({ id }) => id === selectedTask.id) ? [selectedTask, ...tasks] : tasks;
 }
 
+/**
+ * 侧栏筛选为空时的空态：说明「当前筛选下暂无工单（全部共 N 条）」并提供一键切回全部。
+ * 只在存在工单但被筛选/搜索词过滤光时展示，避免用户停在某个标签时误以为工单台没有工单。
+ *
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-09
+ */
+function filteredEmpty(t, total) {
+  return `<div class="empty"><strong>${esc(t("emptyFilterTasks", total))}</strong><p>${button("reset-task-filter", t("showAllTasks"), { kind: "pill" })}</p></div>`;
+}
+
 /** 工单列表按标题、模型或仓库检索，每行只使用两行高度。 */
 function sidebar({ t, snapshot, ui, fmt }) {
   const query = ui.search.tasks.toLowerCase().trim();
@@ -65,7 +76,7 @@ function sidebar({ t, snapshot, ui, fmt }) {
           <span class="task-row-title"><i title="${esc(t(task.status))}"></i><span>${esc(task.title)}</span></span>
           <span class="task-row-meta"><span title="${esc(task.model)}">${esc(model)}</span><time title="${esc(fmt.date(task.updatedAt))}">${esc(fmt.relative(task.updatedAt))}</time></span>
         </button>`;
-      }).join("") : empty(t(tasks.length ? "emptyFilter" : "emptyTasks"))}
+      }).join("") : tasks.length ? filteredEmpty(t, tasks.length) : empty(t("emptyTasks"))}
     </div>
     <div class="resizer" data-resizer="sidebar" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${esc(t("resize"))}" aria-valuemin="200" aria-valuemax="420" aria-valuenow="${ui.width}"></div>
   </aside>`;
