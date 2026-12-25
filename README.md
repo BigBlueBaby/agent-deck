@@ -193,6 +193,28 @@ npm run install:local
 </details>
 
 <details>
+<summary><strong>Windows 报错 <code>helper_sandbox_lock</code> / <code>.sandbox-bin</code> 拒绝访问怎么办？</strong></summary>
+
+这是 Windows 下 OpenAI Codex CLI 自身的沙箱初始化权限锁死（常见于 Codex / ChatGPT 桌面端更新或提权沙箱初始化中断导致 `.sandbox-bin` 的 NTFS 权限异常），光重启 Antigravity 不会自愈。可通过以下任一安全方式解决（无需绕过沙箱边界）：
+
+1. **推荐根治（修复 `.sandbox-bin` 权限）**：先关闭 Codex 桌面端及残留的 `codex.exe` / `node_repl.exe`，再**以管理员身份运行 PowerShell** 执行：
+   ```powershell
+   $dir = "$env:USERPROFILE\.codex\.sandbox-bin"
+   $account = "$env:COMPUTERNAME\$env:USERNAME"
+   takeown /F "$dir" /R /D Y
+   icacls "$dir" /grant:r "$($account):(OI)(CI)F" /T
+   ```
+2. **快速切换为非提权沙箱**：在 `%USERPROFILE%\.codex\config.toml` 中添加：
+   ```toml
+   [windows]
+   sandbox = "unelevated"
+   ```
+
+处理完后在普通终端运行 `codex exec --skip-git-repo-check -s workspace-write "只回复 ok"` 确认正常，然后**在 Antigravity 新开一个对话**再测派单。
+
+</details>
+
+<details>
 <summary><strong>后台 Codex 调用外部 MCP 提示“需要审批（approval=never）”被拦截怎么办？</strong></summary>
 
 AgentDeck 后台通过非交互模式（`codex exec -c approval_policy="never"`）运行，无法弹终端框人工点确认，因此 Codex 会出于安全拦截未预放行的外部 MCP 工具调用。有两种推荐做法：

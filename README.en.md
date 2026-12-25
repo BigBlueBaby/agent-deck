@@ -191,6 +191,28 @@ Every work order enforces `allowedPaths` allowlists and captures pre-run snapsho
 </details>
 
 <details>
+<summary><strong>Windows fails with <code>helper_sandbox_lock</code> / <code>.sandbox-bin</code> Access Denied — how do I fix it?</strong></summary>
+
+This is a known OpenAI Codex CLI Windows sandbox initialization issue where the NTFS ACL/ownership on `%USERPROFILE%\.codex\.sandbox-bin` gets locked (for example after an interrupted app update), so restarting Antigravity alone will not clear it. Two safe fixes that preserve workspace sandboxing:
+
+1. **Recommended (repair `.sandbox-bin` permissions)**: Close any Codex desktop app and lingering `codex.exe` / `node_repl.exe` processes, then run **PowerShell as Administrator**:
+   ```powershell
+   $dir = "$env:USERPROFILE\.codex\.sandbox-bin"
+   $account = "$env:COMPUTERNAME\$env:USERNAME"
+   takeown /F "$dir" /R /D Y
+   icacls "$dir" /grant:r "$($account):(OI)(CI)F" /T
+   ```
+2. **Quick fallback (switch to unelevated Windows sandbox)**: Add this to `%USERPROFILE%\.codex\config.toml`:
+   ```toml
+   [windows]
+   sandbox = "unelevated"
+   ```
+
+Verify with `codex exec --skip-git-repo-check -s workspace-write "reply ok only"` in a regular terminal, then start a **fresh Antigravity chat** to test dispatching again.
+
+</details>
+
+<details>
 <summary><strong>Why did a background Codex worker get blocked calling an external MCP tool ("requires approval" / <code>approval=never</code>)?</strong></summary>
 
 AgentDeck launches background workers non-interactively (`codex exec -c approval_policy="never"`), so Codex safely blocks external MCP tools that require interactive confirmation. Two clean solutions:

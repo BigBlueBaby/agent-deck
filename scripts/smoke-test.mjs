@@ -25,7 +25,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { buildDefaultConfig, loadConfig, saveConfig, sanitizeConfigForClient } from "../src/core/config_store.mjs";
 import { DeckDb } from "../src/core/db.mjs";
-import { CodexAdapter, DeckRunner, providerSecrets, summarizeCodexFailure } from "../src/adapters/codex_adapter.mjs";
+import { CodexAdapter, DeckRunner, isWindowsSandboxLockFailure, providerSecrets, summarizeCodexFailure } from "../src/adapters/codex_adapter.mjs";
 import { captureBaseline, collectChangesAfterRun, revertSingleFileChange } from "../src/core/git_snapshot.mjs";
 import { previewRoutingMatrix, resolveRoutingDecision } from "../src/core/router.mjs";
 import { buildFallbackPolicy } from "../src/core/model_policy.mjs";
@@ -35,6 +35,91 @@ import { buildPluginHealth } from "../src/server.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+const windowsSandboxLockHint = 'Windows Codex 沙箱目录权限被拒绝（.sandbox-bin）：请以管理员运行 PowerShell 修复 ~/.codex/.sandbox-bin 权限，或在 ~/.codex/config.toml 设置 [windows] sandbox = "unelevated" 后新开对话重试';
+
+/**
+ * 验证沙箱失败的固定分类优先于 HTTP 提示，公开事件不得携带用户路径或凭据。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-10
+ */
+function testWindowsSandboxFailureEvents() {
+  const adapter = new CodexAdapter();
+  const privatePath = "C:/Users/fixture-sandbox-user/.codex/.sandbox-bin";
+  const secret = "sk-fixture-sandbox-secret";
+  const bearer = "fixture-bearer-secret";
+  // 1. 两种 JSON 事件、所有固定特征和大小写均应映射到同一静态提示。
+  const messages = ["helper_sandbox_lock", "helper_sandbox_lock_failed", "SetNamedSecurityInfoW sandbox failed: 5",
+    ...["Access Denied", "access is denied", "permission denied", "拒绝访问", "os error 5", "failed: 5"]
+      .map((reason) => `.sandbox-bin ${reason}`), "SANDBOX-BIN ACCESS IS DENIED"];
+  for (const diagnostic of messages) {
+    assert.equal(isWindowsSandboxLockFailure(diagnostic), true);
+    const message = `${diagnostic} ${privatePath} ${secret} Bearer ${bearer}`;
+    assert.equal(isWindowsSandboxLockFailure(message), true);
+    for (const type of ["error", "turn.failed"]) {
+      for (const evt of [{ type, message, status: 404 }, { type, error: { message, status: 400, code: "xhigh" } }]) {
+        assert.equal(summarizeCodexFailure(evt), windowsSandboxLockHint);
+        const event = adapter.parseEvent(evt);
+        assert.deepEqual(event, { type, summary: windowsSandboxLockHint });
+        for (const hidden of [diagnostic, privatePath, "fixture-sandbox-user", secret, "sk-", bearer, "Bearer"]) {
+          // 固定提示本身允许提及 .sandbox-bin，但不含原始诊断句或用户数据。
+          assert.ok(!JSON.stringify(event).includes(hidden), "沙箱公开事件不得泄露诊断原文或凭据");
+        }
+      }
+    }
+  }
+  // 2. 普通权限错误、普通沙箱消息和空值不得误判为目录权限失败。
+  for (const text of [null, undefined, "", "Access denied", ".sandbox-bin ready", "SetNamedSecurityInfoW failed: 5"]) {
+    assert.equal(isWindowsSandboxLockFailure(text), false);
+  }
+}
+
+/**
+ * 用真实临时 Node CLI 验证 stderr 跨块匹配、静态输出及已有具体摘要的优先级。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-10
+ */
+async function testWindowsSandboxStderr(tmpBase) {
+  const cli = path.join(tmpBase, "sandbox-failure-cli.mjs");
+  const privatePath = "C:/Users/fixture-stderr-user/.codex/.sandbox-bin";
+  const secret = "sk-fixture-stderr-secret";
+  const bearer = "fixture-stderr-bearer";
+  const privateDiagnostic = `${privatePath} Bearer ${bearer} ${secret}`;
+  const auth = "上游认证失败（HTTP 401/403）：请检查该供应商的 API Key 或账号登录态";
+  // 1. 分段输出覆盖跨 chunk 和大块块首；无关 stderr 不产生摘要。
+  const cases = [
+    { chunks: [`${privateDiagnostic} helper_sandbox_`, "lock_failed"], expected: windowsSandboxLockHint },
+    { chunks: [`.sandbox-bin Access is denied ${privateDiagnostic}${"x".repeat(9000)}`], expected: windowsSandboxLockHint },
+    { chunks: [`unrelated stderr ${secret}`], expected: "" },
+    { chunks: [`helper_sandbox_lock_failed ${privateDiagnostic}`], stdout: { type: "error", status: 401 }, expected: auth },
+  ];
+  for (const { chunks, stdout, expected } of cases) {
+    fs.writeFileSync(cli, `
+      const chunks = ${JSON.stringify(chunks)};
+      const event = ${JSON.stringify(stdout ?? null)};
+      process.stdin.resume();
+      process.stdin.on("end", async () => {
+        if (event) process.stdout.write(JSON.stringify(event) + "\\n");
+        for (const chunk of chunks) {
+          await new Promise((resolve) => process.stderr.write(chunk, resolve));
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        process.exitCode = 1;
+      });
+    `, "utf8");
+    const adapter = new CodexAdapter();
+    adapter.detect = async () => ({ available: true, isJsEntry: true, executablePath: cli, codexHome: tmpBase });
+    const events = [];
+    const outcome = await adapter.run({ title: "沙箱目录权限回归", provider: "codex-plus", model: "fixture-model",
+      repoPath: tmpBase, sandbox: "workspace-write", allowedPaths: [], currentRound: 1, maxRounds: 1 }, "test", false,
+      { onEvent: (event) => events.push(event) });
+    // 2. 严格比较整个 outcome 与公开事件，防止新增字段夹带原始 stderr。
+    assert.deepEqual(outcome, { code: 1, signal: null, processError: undefined, turnFailed: false, failureSummary: expected });
+    assert.deepEqual(events, stdout ? [{ type: "error", summary: auth }] : []);
+    for (const hidden of [privatePath, "fixture-stderr-user", secret, "sk-", bearer, "Bearer", "helper_sandbox_lock_failed", "unrelated stderr"]) {
+      assert.ok(!JSON.stringify({ outcome, events }).includes(hidden), "stderr 不得进入 outcome 或公开事件");
+    }
+  }
+}
 
 /**
  * 验证 MCP 审批拦截使用固定提示，正常工具事件与轮次失败判定保持原口径。
@@ -679,6 +764,7 @@ async function testCodexDiagnostics(tmpBase) {
 async function main() {
   testCodexMcpApprovalEvents();
   testCodexFailureSummaries();
+  testWindowsSandboxFailureEvents();
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "agent-deck-smoke-"));
   const tmpData = path.join(tmpBase, "data");
   const tmpRepo = path.join(tmpBase, "repo");
@@ -686,6 +772,7 @@ async function main() {
   let client = null;
 
   try {
+    await testWindowsSandboxStderr(tmpBase);
     await testCodexDiagnostics(tmpBase);
     // 1. 看板 HTML 单文件与无外链 CSP 校验
     const htmlPath = path.join(ROOT, "dist", "workbench.html");

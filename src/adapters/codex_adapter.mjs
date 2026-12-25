@@ -18,6 +18,20 @@ const providerEnv = "AGENT_DECK_PROVIDER_TOKEN";
 const activeStatuses = new Set(["queued", "running"]);
 const defaultTurnFailure = "Codex 轮次失败";
 const defaultExecutionError = "Codex 报告执行异常";
+const windowsSandboxLockHint = 'Windows Codex 沙箱目录权限被拒绝（.sandbox-bin）：请以管理员运行 PowerShell 修复 ~/.codex/.sandbox-bin 权限，或在 ~/.codex/config.toml 设置 [windows] sandbox = "unelevated" 后新开对话重试';
+
+/**
+ * 仅匹配 Windows 沙箱目录权限失败的固定特征，不返回诊断原文。
+ * @author BigBlueBaby & AgentDeck Contributors
+ * @since 2026-12-10
+ */
+export function isWindowsSandboxLockFailure(text) {
+  if (typeof text !== "string") return false;
+  return /helper_sandbox_lock(?:_failed)?/i.test(text)
+    || (/SetNamedSecurityInfoW/i.test(text) && /sandbox/i.test(text))
+    || (/\.?sandbox-bin/i.test(text)
+      && /access(?: is)? denied|permission denied|拒绝访问|os error 5|failed:\s*5/i.test(text));
+}
 
 /** 从已配置通道获取实际凭据，Magpie 的公开默认标记不作为秘密。 */
 export function providerSecrets(config) {
@@ -63,6 +77,7 @@ export function summarizeCodexFailure(evt, { isTurnFailed = false, secrets = [] 
   const errorStatus = sanitize(evt?.error?.status);
   const topStatus = sanitize(evt?.status);
   const diagnostic = [nestedMessage, topMessage, code, errorStatus, topStatus].join(" ");
+  if (isWindowsSandboxLockFailure(diagnostic)) return windowsSandboxLockHint;
 
   // 2. 优先使用结构化状态；Codex 也可能把 HTTP 状态嵌在消息中。
   const status = [errorStatus, topStatus, code]
@@ -259,7 +274,11 @@ export class CodexAdapter extends BaseAdapter {
     }
   }
 
-  /** 运行一次 Codex exec。网关认证通过子进程环境或环回桥传递，避免将凭据写入命令行。 */
+  /**
+   * 运行一次 Codex exec；认证经环境或环回桥传递，stderr 仅匹配固定沙箱故障提示。
+   * @author BigBlueBaby & AgentDeck Contributors
+   * @since 2026-12-10
+   */
   async run(task, brief, isResume, callbacks = {}) {
     const config = callbacks.config ?? {};
     const runtime = await this.detect(config);
@@ -318,10 +337,21 @@ export class CodexAdapter extends BaseAdapter {
       const cancel = () => stopWorker(child);
       callbacks.signal?.addEventListener("abort", cancel, { once: true });
       child.stdin.on("error", () => {}); // 启动失败时按进程退出状态统一处理 EPIPE。
-      child.stderr.resume(); // 原始诊断可能包含请求头或用户内容。
       const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
       let turnFailed = false;
       let failureSummary = "";
+      // stderr 只在内存保留最近 4096 字符用于跨块匹配，绝不分发或保存原文。
+      let stderrWindow = "";
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk) => {
+        // 大块输入分段检查，避免截断窗口时漏掉块首特征。
+        for (let offset = 0; offset < chunk.length; offset += 2048) {
+          stderrWindow = (stderrWindow + chunk.slice(offset, offset + 2048)).slice(-4096);
+          if (!failureSummary && isWindowsSandboxLockFailure(stderrWindow)) {
+            failureSummary = windowsSandboxLockHint;
+          }
+        }
+      });
       try {
         if (child.pid) callbacks.onSpawn?.(child.pid);
         child.stdin.end(prompt, "utf8");
@@ -349,6 +379,7 @@ export class CodexAdapter extends BaseAdapter {
         await done;
         throw error;
       } finally {
+        stderrWindow = "";
         callbacks.signal?.removeEventListener("abort", cancel);
         lines.close();
       }
