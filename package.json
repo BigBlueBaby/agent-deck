@@ -41,7 +41,7 @@
     "install:local": "node scripts/install-local.mjs",
     "pack:release": "node scripts/pack-release.mjs",
     "release": "node scripts/release.mjs",
-    "validate": "agy plugin validate . --strict"
+    "validate": "node scripts/validate-plugin.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^1.0.0",
